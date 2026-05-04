@@ -1,11 +1,5 @@
 """
-Light platform for Aigostar — multi-device support.
-
-Supported TSL properties (TG7100C):
-  - LightSwitch      bool  0/1
-  - Brightness       int   1-100
-  - ColorTemperature int   0-100  (0=warm 2700K, 100=cool 6500K)
-  - LightMode        enum  0=white 1=color (only white supported on this model)
+Light platform for Aigostar.
 """
 from __future__ import annotations
 
@@ -49,6 +43,7 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
+    """Set up the Aigostar light platform."""
     entry_data = hass.data[DOMAIN][entry.entry_id]
     devices = entry_data["devices"]
     iot_token = entry_data["iot_token"]
@@ -57,6 +52,11 @@ async def async_setup_entry(
 
     entities = []
     for dev in devices:
+        # Filter: exclude kettles from light platform
+        product_name = (dev.get("productName") or "").lower()
+        if "kettle" in product_name or "bouilloire" in product_name:
+            continue
+
         iot_id = dev.get("iotId", "")
         nick = dev.get("nickName") or dev.get("deviceName") or iot_id[:12]
         status = dev.get("status", 0)
@@ -71,7 +71,8 @@ async def async_setup_entry(
 
     # Register entities for token refresh
     hass.data.setdefault(f"{DOMAIN}_entities", {})
-    hass.data[f"{DOMAIN}_entities"][entry.entry_id] = entities
+    hass.data[f"{DOMAIN}_entities"].setdefault("light", {})
+    hass.data[f"{DOMAIN}_entities"]["light"][entry.entry_id] = entities
 
     _LOGGER.info("Aigostar: creating %d light entities", len(entities))
     async_add_entities(entities, update_before_add=True)
@@ -81,7 +82,7 @@ class AigostarLight(LightEntity):
     """Aigostar smart bulb."""
 
     _attr_has_entity_name = True
-    _attr_name = None  # Use device name as entity name
+    _attr_name = None
     _attr_supported_color_modes = {ColorMode.COLOR_TEMP}
     _attr_color_mode            = ColorMode.COLOR_TEMP
     _attr_min_color_temp_kelvin = KELVIN_WARM
@@ -91,6 +92,7 @@ class AigostarLight(LightEntity):
         self, client: AlibabaIoTClient, iot_id: str, name: str,
         online: bool, raw_device: dict | None = None,
     ) -> None:
+        """Initialize the light."""
         self._client = client
         self._attr_unique_id = iot_id
 
@@ -173,6 +175,7 @@ class AigostarLight(LightEntity):
             self._color_temp_k = self._aigo_to_kelvin(int(props[PROP_COLOR_TEMP]))
 
     def update(self) -> None:
+        """Update the entity state."""
         try:
             props = self._client.get_properties_sync()
             self._apply_props(props)
@@ -186,6 +189,7 @@ class AigostarLight(LightEntity):
     # ------------------------------------------------------------------
 
     def turn_on(self, **kwargs: Any) -> None:
+        """Turn on the light."""
         try:
             items: dict[str, Any] = {PROP_SWITCH: 1}
 
@@ -209,6 +213,7 @@ class AigostarLight(LightEntity):
             self._available = False
 
     def turn_off(self, **kwargs: Any) -> None:
+        """Turn off the light."""
         try:
             self._client.set_properties_sync({PROP_SWITCH: 0})
             self._is_on     = False

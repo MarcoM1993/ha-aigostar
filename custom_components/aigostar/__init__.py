@@ -1,4 +1,4 @@
-"""Aigostar integration for Home Assistant — automatic login."""
+"""Aigostar integration for Home Assistant."""
 from __future__ import annotations
 
 import logging
@@ -14,7 +14,7 @@ from .const import APP_KEY, APP_SECRET, CONF_EMAIL, CONF_PASSWORD, DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = ["light"]
+PLATFORMS = ["light", "water_heater", "switch"]
 TOKEN_REFRESH_INTERVAL = timedelta(hours=1)
 DEVICE_SYNC_INTERVAL = timedelta(minutes=5)
 
@@ -22,6 +22,7 @@ SERVICE_SYNC = "sync_devices"
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Set up Aigostar from a config entry."""
     data = dict(entry.data)
     email = data[CONF_EMAIL]
     password = data[CONF_PASSWORD]
@@ -91,34 +92,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             ed["token_expire"] = int(new_session.get("iotTokenExpire", 7200))
             ed["token_created"] = time.time()
 
-            for entity in hass.data.get(f"{DOMAIN}_entities", {}).get(entry.entry_id, []):
-                entity.update_token(new_token)
+            # Notify entities of the new token
+            for entities in hass.data.get(f"{DOMAIN}_entities", {}).values():
+                for entity in entities.get(entry.entry_id, []):
+                    entity.update_token(new_token)
 
             _LOGGER.info("Aigostar: iotToken refreshed successfully")
 
         except Exception as exc:
-            _LOGGER.warning("Aigostar: token refresh failed, retrying with full login: %s", exc)
-            try:
-                new_session = await hass.async_add_executor_job(
-                    full_login_sync,
-                    ed["email"], ed["password"],
-                    APP_KEY, APP_SECRET,
-                )
-                new_token = new_session["iotToken"]
-                ed["iot_token"] = new_token
-                ed["refresh_token"] = new_session.get("refreshToken", "")
-                ed["identity_id"] = new_session.get("identityId", "")
-                ed["token_expire"] = int(new_session.get("iotTokenExpire", 7200))
-                ed["token_created"] = time.time()
+            _LOGGER.warning("Aigostar: token refresh failed: %s", exc)
 
-                for entity in hass.data.get(f"{DOMAIN}_entities", {}).get(entry.entry_id, []):
-                    entity.update_token(new_token)
-
-                _LOGGER.info("Aigostar: iotToken obtained via re-login")
-            except Exception as exc2:
-                _LOGGER.error("Aigostar: re-login also failed: %s", exc2)
-
-    # Periodic device sync: check for new devices
+    # Periodic device sync
     async def _periodic_sync(_now=None):
         ed = hass.data[DOMAIN].get(entry.entry_id)
         if not ed:
@@ -130,7 +114,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             known_ids = {d["iotId"] for d in ed["devices"] if "iotId" in d}
             new_ids = {d["iotId"] for d in devices if d.get("iotId")} - known_ids
             if new_ids:
-                _LOGGER.info("Aigostar auto-sync: %d new devices found, reloading integration", len(new_ids))
+                _LOGGER.info("Aigostar auto-sync: %d new devices found, reloading", len(new_ids))
                 await hass.config_entries.async_reload(entry.entry_id)
         except Exception as exc:
             _LOGGER.debug("Aigostar auto-sync failed: %s", exc)
@@ -140,13 +124,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     entry_data["unsub_refresh"] = unsub_refresh
     entry_data["unsub_sync"] = unsub_sync
 
-    # Manual service: aigostar.sync_devices (reloads the integration)
+    # Manual service
     async def _handle_sync_service(call: ServiceCall) -> None:
         for eid in list(hass.data.get(DOMAIN, {})):
-            cfg_entry = hass.config_entries.async_get_entry(eid)
-            if cfg_entry:
-                _LOGGER.info("Aigostar sync_devices: reloading integration %s", cfg_entry.title)
-                await hass.config_entries.async_reload(eid)
+            await hass.config_entries.async_reload(eid)
 
     if not hass.services.has_service(DOMAIN, SERVICE_SYNC):
         hass.services.async_register(DOMAIN, SERVICE_SYNC, _handle_sync_service)
@@ -156,17 +137,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Unload a config entry."""
     entry_data = hass.data[DOMAIN].get(entry.entry_id, {})
     for key in ("unsub_refresh", "unsub_sync"):
-        unsub = entry_data.get(key)
-        if unsub:
+        if unsub := entry_data.get(key):
             unsub()
 
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
         hass.data[DOMAIN].pop(entry.entry_id, None)
         hass.data.get(f"{DOMAIN}_entities", {}).pop(entry.entry_id, None)
-        # Remove service if no entries remain
-        if not hass.data.get(DOMAIN):
-            hass.services.async_remove(DOMAIN, SERVICE_SYNC)
     return unload_ok
