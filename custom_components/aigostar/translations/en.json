@@ -2,10 +2,10 @@
   "config": {
     "step": {
       "user": {
-        "title": "Add Aigostar Bulbs",
-        "description": "Enter your AigoSmart account credentials.\n\nAll bulbs linked to your account will be discovered automatically.\nToken refresh is handled automatically.",
+        "title": "Add Aigostar Devices",
+        "description": "Enter your AigoSmart account credentials.\n\nAll devices (bulbs, kettles, etc.) linked to your account will be discovered automatically.\nToken refresh is handled automatically.",
         "data": {
-          "email":    "Email (AigoSmart account)",
+          "email": "Email (AigoSmart account)",
           "password": "Password"
         }
       },
@@ -19,8 +19,8 @@
     },
     "error": {
       "cannot_connect": "Login failed. Check email and password.",
-      "invalid_code":   "Invalid verification code. Try again.",
-      "unknown":        "Unexpected error. Check Home Assistant logs."
+      "invalid_code": "Invalid verification code. Try again.",
+      "unknown": "Unexpected error. Check Home Assistant logs."
     },
     "abort": {
       "already_configured": "Aigostar account is already configured."

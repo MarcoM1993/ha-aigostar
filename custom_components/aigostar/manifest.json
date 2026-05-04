@@ -1,6 +1,6 @@
 {
   "domain": "aigostar",
-  "name": "Aigostar Smart Lights",
+  "name": "Aigostar Smart Home",
   "codeowners": [
     "@MarcoM1993"
   ],
@@ -12,5 +12,5 @@
   "requirements": [
     "cryptography>=41.0.0"
   ],
-  "version": "2.0.4"
+  "version": "2.1.0"
 }
