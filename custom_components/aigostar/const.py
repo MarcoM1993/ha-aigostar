@@ -22,6 +22,13 @@ PROP_BRIGHTNESS = "Brightness"        # int   1-100 (percentage)
 PROP_COLOR_TEMP = "ColorTemperature"  # int   0-100 (0=warm 2700K, 100=cool 6500K)
 PROP_LIGHT_MODE = "LightMode"         # enum  0=white 1=color(RGB)
 
+# TSL properties for Aigostar Kettle
+PROP_KETTLE_SWITCH     = "HeatingSwitch"      # bool 0/1
+PROP_KETTLE_TEMP       = "temperature"        # int (current temp)
+PROP_KETTLE_TARGET     = "Target_temperature"  # int (target set)
+PROP_KETTLE_KEEP_WARM  = "heatpreservation"   # bool 0/1
+PROP_KETTLE_MODE       = "Mode"               # enum/int
+
 # Kelvin <-> Aigostar percentage conversion
 KELVIN_WARM = 2700   # ColorTemperature = 0
 KELVIN_COOL = 6500   # ColorTemperature = 100
