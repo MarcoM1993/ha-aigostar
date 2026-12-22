@@ -32,7 +32,7 @@ Control your Aigostar devices directly from Home Assistant — no local flashing
 
 The device type is detected from the properties each device reports (and, until it has reported any, from its category and product name). Devices that are not recognized are added as lights, as before.
 
-> Other Aigostar smart devices using the AigoSmart app may work but have not been tested. If yours is not recognized, open an issue with the output of `/thing/tsl/get` for it.
+> Other Aigostar smart devices using the AigoSmart app may work but have not been tested. If yours is not recognized, open an issue and attach the integration's diagnostics (see [Reporting a device or a problem](#reporting-a-device-or-a-problem)).
 
 ### RGB bulbs
 
@@ -121,7 +121,9 @@ Device control is performed via the same API gateway used by the AigoSmart app.
 
 ### Login fails
 - Verify your email and password are correct (same as the AigoSmart app)
-- If you get a verification code prompt, check your email inbox (including spam)
+- If you get a verification code prompt, check your email inbox (including spam): the code can take a few minutes to arrive
+- If Home Assistant says the verification code could not be sent, the Home Assistant log has the server's answer: include it if you open an issue
+- Some accounts never receive the verification email even though the server accepts the request ([#14](https://github.com/MarcoM1993/ha-aigostar/issues/14)). The cause is on the Aigostar side and has not been found yet
 
 ### Devices show as unavailable
 - The bulb must be powered on and connected to Wi-Fi
@@ -130,6 +132,11 @@ Device control is performed via the same API gateway used by the AigoSmart app.
 ### New bulbs not appearing
 - Wait up to 30 seconds for auto-sync, or call `aigostar.sync_devices`
 - You can also reload the integration: **Settings** → **Integrations** → **Aigostar** → **⋮** → **Reload**
+
+### Reporting a device or a problem
+Download the diagnostics: **Settings** → **Devices & services** → **Aigostar** → **⋮** → **Download diagnostics**, and attach the file to your issue.
+
+For each device it contains the account metadata (product, category, online state), the properties the cloud reports and any error the cloud returns. For each product it also contains the TSL, the list of properties a new device type needs. Your email, device IDs, device names and Wi-Fi details (BSSID, SSID, MAC and IP addresses) are replaced by `**REDACTED**`, wherever they appear. Have a look at the file before you share it.
 
 ## Support This Project
 

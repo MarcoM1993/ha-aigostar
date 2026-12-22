@@ -75,6 +75,7 @@ custom_components/aigostar/
 ├── const.py         — Constants: API keys, TSL property names, conversion ranges
 ├── coordinator.py   — DataUpdateCoordinator: online status tracking, token refresh, TSL polling, device type
 ├── devices.py       — Device type classification and defensive parsing of TSL values
+├── diagnostics.py   — Diagnostics download: per-device metadata, properties and cloud errors, per-product TSL (redacted)
 ├── entity.py        — AigostarEntity base (online state, post-command grace window, commands) + discovery helper
 ├── fan.py           — FanEntity: on/off, speed, presets, swing
 ├── light.py         — LightEntity: brightness, color temperature, HS color (per-device capability)

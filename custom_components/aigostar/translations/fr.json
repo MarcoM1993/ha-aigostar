@@ -11,7 +11,7 @@
       },
       "verify": {
         "title": "Vérification par email",
-        "description": "Un code de vérification a été envoyé à votre adresse email.\nVeuillez l'entrer ci-dessous.",
+        "description": "Un code de vérification a été envoyé à {email}.\nIl peut mettre quelques minutes à arriver et se retrouver dans les spams. Entrez-le ci-dessous.",
         "data": {
           "security_code": "Code de vérification"
         }
@@ -19,6 +19,7 @@
     },
     "error": {
       "cannot_connect": "Échec de la connexion. Vérifiez votre email et votre mot de passe.",
+      "code_not_sent": "Le code de vérification n'a pas pu être envoyé. La raison figure dans le journal de Home Assistant.",
       "invalid_code": "Code de vérification invalide. Réessayez.",
       "unknown": "Erreur inattendue. Consultez les logs de Home Assistant."
     },
