@@ -2,8 +2,8 @@
   "config": {
     "step": {
       "user": {
-        "title": "Aggiungi lampadine Aigostar",
-        "description": "Inserisci le credenziali del tuo account AigoSmart.\n\nTutte le lampadine collegate verranno scoperte automaticamente.\nIl refresh del token viene gestito in automatico.",
+        "title": "Aggiungi dispositivi Aigostar",
+        "description": "Inserisci le credenziali del tuo account AigoSmart.\n\nTutti i dispositivi collegati verranno rilevati automaticamente.\nIl refresh del token viene gestito in automatico.",
         "data": {
           "email":    "Email (account AigoSmart)",
           "password": "Password"
@@ -24,6 +24,34 @@
     },
     "abort": {
       "already_configured": "L'account Aigostar è già configurato."
+    }
+  },
+  "entity": {
+    "fan": {
+      "aigostar_fan": {
+        "state_attributes": {
+          "preset_mode": {
+            "state": {
+              "normal": "Normale",
+              "natural": "Naturale",
+              "sleep": "Notte"
+            }
+          }
+        }
+      }
+    },
+    "number": {
+      "auto_off_timer": {
+        "name": "Spegnimento automatico"
+      }
+    },
+    "switch": {
+      "keep_warm": {
+        "name": "Mantieni caldo"
+      },
+      "key_beep": {
+        "name": "Suono dei tasti"
+      }
     }
   },
   "services": {

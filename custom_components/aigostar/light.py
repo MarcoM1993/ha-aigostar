@@ -2,43 +2,55 @@
 Light platform for Aigostar — multi-device support via DataUpdateCoordinator.
 
 Supported TSL properties (TG7100C):
-  - LightSwitch      bool  0/1
-  - Brightness       int   1-100
-  - ColorTemperature int   0-100  (0=warm 2700K, 100=cool 6500K)
-  - LightMode        enum  0=white 1=color (only white supported on this model)
+  - LightSwitch      bool    0/1
+  - Brightness       int     1-100
+  - ColorTemperature int     0-100  (0=warm 2700K, 100=cool 6500K)
+  - LightMode        enum    0=white 1=color
+  - HSVColor         struct  {Hue:0-360, Saturation:0-100, Value:1-100}  (RGBCCT only)
+
+Colour support is decided per device: a bulb offers the HS colour wheel only
+once it has reported HSVColor, so white-only bulbs keep a white-only UI.
 """
 from __future__ import annotations
 
 import logging
-import time
 from typing import Any
 
 from homeassistant.components.light import (
     ATTR_BRIGHTNESS,
     ATTR_COLOR_TEMP_KELVIN,
+    ATTR_HS_COLOR,
     ColorMode,
     LightEntity,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
-from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
     AIGO_BRIGHT_MAX,
     AIGO_BRIGHT_MIN,
-    COMMAND_SHADOW_GRACE_SECONDS,
+    AIGO_HUE_MAX,
+    AIGO_SAT_MAX,
+    DEVICE_TYPE_LIGHT,
     DOMAIN,
     HA_BRIGHT_MAX,
+    HSV_KEY_HUE,
+    HSV_KEY_SATURATION,
+    HSV_KEY_VALUE,
     KELVIN_COOL,
     KELVIN_WARM,
+    LIGHT_MODE_COLOR,
+    LIGHT_MODE_WHITE,
     PROP_BRIGHTNESS,
     PROP_COLOR_TEMP,
+    PROP_HSV_COLOR,
     PROP_LIGHT_MODE,
     PROP_SWITCH,
 )
 from .coordinator import AigostarCoordinator, AigostarDeviceData
+from .devices import to_bool, to_int, to_number, to_struct
+from .entity import AigostarEntity, async_setup_device_entities
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -49,31 +61,46 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     coordinator: AigostarCoordinator = hass.data[DOMAIN][entry.entry_id]
-    known_ids: set[str] = set()
-
-    @callback
-    def _async_discover_new_entities() -> None:
-        current_data = coordinator.data or {}
-        new_entities: list[AigostarLight] = []
-        for iot_id, dev_data in current_data.items():
-            if iot_id not in known_ids:
-                known_ids.add(iot_id)
-                new_entities.append(AigostarLight(coordinator, dev_data))
-        if new_entities:
-            _LOGGER.info("Aigostar: adding %d light entities", len(new_entities))
-            async_add_entities(new_entities)
-
-    _async_discover_new_entities()
-    entry.async_on_unload(coordinator.async_add_listener(_async_discover_new_entities))
+    # Fans and kettles used to get a light entity too: it is removed once
+    # their properties prove what they are.
+    async_setup_device_entities(
+        hass,
+        entry,
+        coordinator,
+        async_add_entities,
+        "light",
+        {DEVICE_TYPE_LIGHT: (None,)},
+        lambda dev_data: [AigostarLight(coordinator, dev_data)],
+    )
 
 
-class AigostarLight(CoordinatorEntity[AigostarCoordinator], LightEntity):
+def detect_color_support(props: dict[str, Any]) -> bool | None:
+    """Decide from a property snapshot whether a bulb can do colour.
+
+    A readable HSVColor (numeric Hue and Saturation) proves colour support; an
+    HSVColor that is null or unparsable proves nothing either way. LightMode
+    alone does not prove colour (white-only TG7100C bulbs expose it too), but a
+    snapshot carrying LightMode, or switch and brightness, without HSVColor is a
+    white-only bulb. Anything else is inconclusive and returns None.
+    """
+    if PROP_HSV_COLOR in props:
+        hsv = to_struct(props[PROP_HSV_COLOR])
+        if (
+            hsv is not None
+            and to_number(hsv.get(HSV_KEY_HUE)) is not None
+            and to_number(hsv.get(HSV_KEY_SATURATION)) is not None
+        ):
+            return True
+        return None
+    if PROP_LIGHT_MODE in props or (PROP_SWITCH in props and PROP_BRIGHTNESS in props):
+        return False
+    return None
+
+
+class AigostarLight(AigostarEntity, LightEntity):
     """Aigostar smart bulb."""
 
-    _attr_has_entity_name = True
     _attr_name = None  # Use device name as entity name
-    _attr_supported_color_modes = {ColorMode.COLOR_TEMP}
-    _attr_color_mode = ColorMode.COLOR_TEMP
     _attr_min_color_temp_kelvin = KELVIN_WARM
     _attr_max_color_temp_kelvin = KELVIN_COOL
 
@@ -82,32 +109,17 @@ class AigostarLight(CoordinatorEntity[AigostarCoordinator], LightEntity):
         coordinator: AigostarCoordinator,
         dev_data: AigostarDeviceData,
     ) -> None:
-        super().__init__(coordinator)
-        self._iot_id = dev_data.iot_id
-        self._attr_unique_id = dev_data.iot_id
-
-        raw = dev_data.raw_device or {}
-        name = raw.get("nickName") or raw.get("deviceName") or dev_data.iot_id[:12]
-        product_name = raw.get("productName") or raw.get("categoryName") or "Smart Bulb"
-        fw_version = raw.get("firmwareVersion") or raw.get("moduleVersion") or None
-
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, dev_data.iot_id)},
-            name=name,
-            manufacturer="Aigostar",
-            model=product_name,
-            sw_version=fw_version,
-        )
+        super().__init__(coordinator, dev_data)
 
         self._is_on: bool = False
         self._brightness: int = 255
         self._color_temp_k: int = 4000
-        self._online: bool = dev_data.online
-        self._last_command_mono: float | None = None
-        self._last_offline_mono: float | None = None
+        self._color_mode: ColorMode = ColorMode.COLOR_TEMP
+        self._hs_color: tuple[float, float] | None = None  # None until reported or set
+        self._color_support: bool | None = None
+        self._attr_supported_color_modes = {ColorMode.COLOR_TEMP}
 
-        if dev_data.online and dev_data.properties:
-            self._apply_props(dev_data.properties)
+        self._apply_initial_props(dev_data)
 
     # ------------------------------------------------------------------
     # Conversions
@@ -115,13 +127,15 @@ class AigostarLight(CoordinatorEntity[AigostarCoordinator], LightEntity):
 
     @staticmethod
     def _aigo_to_ha_brightness(v: int) -> int:
+        v = max(AIGO_BRIGHT_MIN, min(AIGO_BRIGHT_MAX, v))
         pct = (v - AIGO_BRIGHT_MIN) / (AIGO_BRIGHT_MAX - AIGO_BRIGHT_MIN)
         return max(1, round(pct * HA_BRIGHT_MAX))
 
     @staticmethod
     def _ha_to_aigo_brightness(v: int) -> int:
-        pct = v / HA_BRIGHT_MAX
-        return max(AIGO_BRIGHT_MIN, min(AIGO_BRIGHT_MAX, round(pct * AIGO_BRIGHT_MAX)))
+        """Exact inverse of _aigo_to_ha_brightness, so a round-trip is stable."""
+        pct = max(0, min(HA_BRIGHT_MAX, v)) / HA_BRIGHT_MAX
+        return AIGO_BRIGHT_MIN + round(pct * (AIGO_BRIGHT_MAX - AIGO_BRIGHT_MIN))
 
     @staticmethod
     def _aigo_to_kelvin(v: int) -> int:
@@ -133,6 +147,32 @@ class AigostarLight(CoordinatorEntity[AigostarCoordinator], LightEntity):
     def _kelvin_to_aigo(k: int) -> int:
         pct = (k - KELVIN_WARM) / (KELVIN_COOL - KELVIN_WARM)
         return max(0, min(100, round(pct * 100)))
+
+    def _hsv_item(self, hs_color: tuple[float, float], ha_brightness: int) -> dict[str, int]:
+        hue, saturation = hs_color
+        return {
+            HSV_KEY_HUE: max(0, min(AIGO_HUE_MAX, round(hue))),
+            HSV_KEY_SATURATION: max(0, min(AIGO_SAT_MAX, round(saturation))),
+            HSV_KEY_VALUE: self._ha_to_aigo_brightness(ha_brightness),
+        }
+
+    # ------------------------------------------------------------------
+    # Colour capability
+    # ------------------------------------------------------------------
+
+    @property
+    def _supports_hs(self) -> bool:
+        return self._color_support is True
+
+    def _set_color_support(self, supports_color: bool) -> None:
+        if self._color_support == supports_color:
+            return
+        self._color_support = supports_color
+        modes = {ColorMode.COLOR_TEMP}
+        if supports_color:
+            modes.add(ColorMode.HS)
+        self._attr_supported_color_modes = modes
+        _LOGGER.debug("Aigostar [%s] supported color modes: %s", self._iot_id, modes)
 
     # ------------------------------------------------------------------
     # HA properties
@@ -147,60 +187,72 @@ class AigostarLight(CoordinatorEntity[AigostarCoordinator], LightEntity):
         return self._brightness
 
     @property
-    def color_temp_kelvin(self) -> int:
-        return self._color_temp_k
+    def color_mode(self) -> ColorMode:
+        if self._color_mode == ColorMode.HS and self._supports_hs:
+            return ColorMode.HS
+        return ColorMode.COLOR_TEMP
 
     @property
-    def available(self) -> bool:
-        return super().available and self._online
+    def color_temp_kelvin(self) -> int | None:
+        """Only reported while the bulb is in white mode."""
+        return self._color_temp_k if self.color_mode == ColorMode.COLOR_TEMP else None
+
+    @property
+    def hs_color(self) -> tuple[float, float] | None:
+        """Only reported while the bulb is in colour mode."""
+        return self._hs_color if self.color_mode == ColorMode.HS else None
 
     # ------------------------------------------------------------------
     # Coordinator updates
     # ------------------------------------------------------------------
 
     def _apply_props(self, props: dict[str, Any]) -> None:
+        # Never downgrade a bulb that already proved it can do colour.
+        if self._color_support is not True:
+            support = detect_color_support(props)
+            if support is not None:
+                self._set_color_support(support)
+
         if PROP_SWITCH in props:
-            self._is_on = bool(props[PROP_SWITCH])
-        if PROP_BRIGHTNESS in props:
-            self._brightness = self._aigo_to_ha_brightness(int(props[PROP_BRIGHTNESS]))
+            is_on = to_bool(props[PROP_SWITCH])
+            if is_on is not None:
+                self._is_on = is_on
+
+        # Follow the reported mode only when the key is really there: a partial
+        # response must not silently push the bulb back into white mode.
+        if PROP_LIGHT_MODE in props:
+            mode = to_int(props[PROP_LIGHT_MODE])
+            if mode is not None:
+                self._color_mode = (
+                    ColorMode.HS
+                    if mode == LIGHT_MODE_COLOR and self._supports_hs
+                    else ColorMode.COLOR_TEMP
+                )
+
+        hsv_value: float | None = None
+        hsv = to_struct(props.get(PROP_HSV_COLOR))
+        if hsv is not None:
+            hue = to_number(hsv.get(HSV_KEY_HUE))
+            saturation = to_number(hsv.get(HSV_KEY_SATURATION))
+            if hue is not None and saturation is not None:
+                self._hs_color = (
+                    max(0.0, min(float(AIGO_HUE_MAX), hue)),
+                    max(0.0, min(float(AIGO_SAT_MAX), saturation)),
+                )
+            hsv_value = to_number(hsv.get(HSV_KEY_VALUE))
+
+        # In colour mode the bulb's brightness is HSVColor.Value
+        if self.color_mode == ColorMode.HS and hsv_value is not None:
+            self._brightness = self._aigo_to_ha_brightness(round(hsv_value))
+        elif PROP_BRIGHTNESS in props:
+            brightness = to_int(props[PROP_BRIGHTNESS])
+            if brightness is not None:
+                self._brightness = self._aigo_to_ha_brightness(brightness)
+
         if PROP_COLOR_TEMP in props:
-            self._color_temp_k = self._aigo_to_kelvin(int(props[PROP_COLOR_TEMP]))
-
-    @callback
-    def _handle_coordinator_update(self) -> None:
-        dev_data = (self.coordinator.data or {}).get(self._iot_id)
-        if dev_data is None:
-            self._online = False
-            self.async_write_ha_state()
-            return
-
-        # Ignore an overlapping poll that started before a command detected offline state
-        if (
-            self._last_offline_mono is not None
-            and self._last_offline_mono > dev_data.poll_started_mono
-        ):
-            self._online = False
-            self.async_write_ha_state()
-            return
-
-        self._online = dev_data.online
-
-        # Only apply cloud shadow when online and after recent command shadow propagation
-        if dev_data.online and dev_data.properties:
-            if (
-                self._last_command_mono is None
-                or dev_data.poll_started_mono
-                >= self._last_command_mono + COMMAND_SHADOW_GRACE_SECONDS
-            ):
-                self._apply_props(dev_data.properties)
-
-        self.async_write_ha_state()
-
-    @callback
-    def _mark_offline_from_command(self) -> None:
-        self._last_offline_mono = time.monotonic()
-        self._online = False
-        self.async_write_ha_state()
+            color_temp = to_int(props[PROP_COLOR_TEMP])
+            if color_temp is not None:
+                self._color_temp_k = self._aigo_to_kelvin(color_temp)
 
     # ------------------------------------------------------------------
     # Commands
@@ -210,42 +262,53 @@ class AigostarLight(CoordinatorEntity[AigostarCoordinator], LightEntity):
         items: dict[str, Any] = {PROP_SWITCH: 1}
         new_brightness: int | None = None
         new_color_temp_k: int | None = None
+        new_hs: tuple[float, float] | None = None
 
         if ATTR_BRIGHTNESS in kwargs:
             new_brightness = int(kwargs[ATTR_BRIGHTNESS])
-            items[PROP_BRIGHTNESS] = self._ha_to_aigo_brightness(new_brightness)
+        target_brightness = new_brightness if new_brightness is not None else self._brightness
 
+        # The bulb holds a single LightMode, so colour temperature and colour
+        # are mutually exclusive (HA never sends both in one call).
         if ATTR_COLOR_TEMP_KELVIN in kwargs:
             new_color_temp_k = int(kwargs[ATTR_COLOR_TEMP_KELVIN])
             items[PROP_COLOR_TEMP] = self._kelvin_to_aigo(new_color_temp_k)
-            items[PROP_LIGHT_MODE] = 0  # white mode
+            items[PROP_LIGHT_MODE] = LIGHT_MODE_WHITE
+            if new_brightness is not None or self.color_mode == ColorMode.HS:
+                # Leaving colour mode: white mode has its own Brightness, so
+                # carry over the brightness HA is showing.
+                items[PROP_BRIGHTNESS] = self._ha_to_aigo_brightness(target_brightness)
 
-        ok = await self.coordinator.async_set_device_properties(self._iot_id, items)
-        if not ok:
-            self._mark_offline_from_command()
+        elif ATTR_HS_COLOR in kwargs and self._supports_hs:
+            hue, saturation = kwargs[ATTR_HS_COLOR]
+            new_hs = (float(hue), float(saturation))
+            items[PROP_HSV_COLOR] = self._hsv_item(new_hs, target_brightness)
+            items[PROP_LIGHT_MODE] = LIGHT_MODE_COLOR
+
+        elif new_brightness is not None:
+            if self.color_mode == ColorMode.HS and self._hs_color is not None:
+                # In colour mode brightness is the V of HSVColor
+                items[PROP_HSV_COLOR] = self._hsv_item(self._hs_color, new_brightness)
+                items[PROP_LIGHT_MODE] = LIGHT_MODE_COLOR
+            else:
+                items[PROP_BRIGHTNESS] = self._ha_to_aigo_brightness(new_brightness)
+
+        if not await self._async_send(items):
             return
 
-        self._last_command_mono = time.monotonic()
-        self._last_offline_mono = None
         self._is_on = True
         if new_brightness is not None:
             self._brightness = new_brightness
         if new_color_temp_k is not None:
             self._color_temp_k = new_color_temp_k
-        self._online = True
+            self._color_mode = ColorMode.COLOR_TEMP
+        if new_hs is not None:
+            self._hs_color = new_hs
+            self._color_mode = ColorMode.HS
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        ok = await self.coordinator.async_set_device_properties(
-            self._iot_id,
-            {PROP_SWITCH: 0},
-        )
-        if not ok:
-            self._mark_offline_from_command()
+        if not await self._async_send({PROP_SWITCH: 0}):
             return
-
-        self._last_command_mono = time.monotonic()
-        self._last_offline_mono = None
         self._is_on = False
-        self._online = True
         self.async_write_ha_state()
