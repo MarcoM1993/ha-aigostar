@@ -32,9 +32,9 @@ Control your Aigostar devices directly from Home Assistant — no local flashing
 
 The device type is detected from the properties each device reports (and, until it has reported any, from its category and product name). Devices that are not recognized are added as lights, as before.
 
-Gateways (such as the "Smart Mesh Gw") get no entities: a device whose account data marks it as a gateway is skipped unless it reports the properties of a light, fan or kettle. Earlier versions created a light entity for it. That entity is not deleted automatically: Home Assistant shows it as no longer provided by the integration, and you can delete it from **Settings** → **Devices & services** → **Entities**. Devices behind a mesh gateway (such as Bluetooth mesh downlights) are not supported yet.
-
 > Other Aigostar smart devices using the AigoSmart app may work but have not been tested. If yours is not recognized, open an issue with the output of `/thing/tsl/get` for it.
+
+Gateways (such as the "Smart Mesh Gw") get no entities: a device whose account data marks it as a gateway is skipped unless it reports the properties of a light, fan or kettle. Earlier versions created a light entity for it. That entity is not deleted automatically: Home Assistant shows it as no longer provided by the integration, and you can delete it from **Settings** → **Devices & services** → **Entities**. Devices behind a mesh gateway (such as Bluetooth mesh downlights) are not supported yet.
 
 ### RGB bulbs
 
