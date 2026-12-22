@@ -38,7 +38,7 @@ Gateways (such as the "Smart Mesh Gw") get no entities: a device whose account d
 
 ### RGB bulbs
 
-RGBCCT bulbs are driven through the `HSVColor` property. Bulbs that report their `LightType` (0 C, 1 CW, 2 RGB, 3 RGBC, 4 RGBCW) offer the color wheel when it is RGB, RGBC or RGBCW, even if they have only ever been used in white mode; C and CW bulbs never show it. Bulbs that do not report `LightType` offer the color wheel once they have reported a readable `HSVColor`; such a bulb that has only ever been used in white mode may need one color change from the AigoSmart app before Home Assistant sees it as color-capable.
+RGBCCT bulbs are driven through the `HSVColor` property. A bulb offers the color wheel once it reports a `LightType` (0 C, 1 CW, 2 RGB, 3 RGBC, 4 RGBCW) of RGB, RGBC or RGBCW, even if it has only ever been used in white mode, or once it reports a readable `HSVColor`. Once offered, the color wheel stays. A bulb that reports neither (no `LightType`, and only ever used in white mode) may need one color change from the AigoSmart app before Home Assistant sees it as color-capable.
 
 Every bulb keeps the color temperature control, whatever its `LightType`: no C (single white) or RGB-only bulb has been tested yet.
 

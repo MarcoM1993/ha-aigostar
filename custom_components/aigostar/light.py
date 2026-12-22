@@ -9,10 +9,10 @@ Supported TSL properties (TG7100C):
   - HSVColor         struct  {Hue:0-360, Saturation:0-100, Value:1-100}  (RGBCCT only)
   - LightType        enum    0=C 1=CW 2=RGB 3=RGBC 4=RGBCW
 
-Colour support is decided per device. A bulb that reports LightType offers the
-HS colour wheel when it says RGB, RGBC or RGBCW, even if it has only ever been
-used in white mode. A bulb without a readable LightType offers it once it has
-reported a readable HSVColor. White-only bulbs keep a white-only UI.
+Colour support is decided per device and only ever grows. A bulb offers the HS
+colour wheel once it reports LightType RGB, RGBC or RGBCW (even if it has only
+ever been used in white mode) or a readable HSVColor. Nothing takes it away
+again, so white-only bulbs keep a white-only UI and colour bulbs keep colour.
 """
 from __future__ import annotations
 
@@ -88,6 +88,9 @@ def light_type_color_support(props: dict[str, Any]) -> bool | None:
     RGB, RGBC and RGBCW can do colour; C and CW cannot. A missing LightType, or
     one that is not a known whole number (null, text, 1.5, a future value),
     states nothing and returns None.
+
+    LightType 2-4 is taken as enough, without waiting for HSVColor: a colour
+    bulb only ever used in white mode may not have HSVColor in its shadow.
     """
     if PROP_LIGHT_TYPE not in props:
         return None
@@ -100,8 +103,7 @@ def light_type_color_support(props: dict[str, Any]) -> bool | None:
 def hsv_color_support(props: dict[str, Any]) -> bool | None:
     """Guess from a property snapshot whether a bulb can do colour.
 
-    Used only for bulbs without a readable LightType. A readable HSVColor
-    (numeric Hue and Saturation) proves colour support; an
+    A readable HSVColor (numeric Hue and Saturation) proves colour support; an
     HSVColor that is null or unparsable proves nothing either way. LightMode
     alone does not prove colour (white-only TG7100C bulbs expose it too), but a
     snapshot carrying LightMode, or switch and brightness, without HSVColor is a
@@ -117,6 +119,24 @@ def hsv_color_support(props: dict[str, Any]) -> bool | None:
             return True
         return None
     if PROP_LIGHT_MODE in props or (PROP_SWITCH in props and PROP_BRIGHTNESS in props):
+        return False
+    return None
+
+
+def detect_color_support(props: dict[str, Any]) -> bool | None:
+    """Decide from a property snapshot whether a bulb can do colour.
+
+    LightType RGB/RGBC/RGBCW or a readable HSVColor is enough. LightType C or
+    CW does not overrule a readable HSVColor: no colour bulb has been seen yet,
+    and a wrong or default LightType must not take colour away from a bulb that
+    proves it has it. The cost is a colour wheel that does nothing on a CW bulb
+    whose shadow carries a readable HSVColor.
+    """
+    stated = light_type_color_support(props)
+    guessed = hsv_color_support(props)
+    if stated or guessed:
+        return True
+    if stated is False or guessed is False:
         return False
     return None
 
@@ -141,7 +161,6 @@ class AigostarLight(AigostarEntity, LightEntity):
         self._color_mode: ColorMode = ColorMode.COLOR_TEMP
         self._hs_color: tuple[float, float] | None = None  # None until reported or set
         self._color_support: bool | None = None
-        self._light_type_known = False  # True once a readable LightType decided _color_support
         self._attr_supported_color_modes = {ColorMode.COLOR_TEMP}
 
         self._apply_initial_props(dev_data)
@@ -236,16 +255,9 @@ class AigostarLight(AigostarEntity, LightEntity):
     # ------------------------------------------------------------------
 
     def _apply_props(self, props: dict[str, Any]) -> None:
-        # A readable LightType is the bulb saying what it is: it decides colour
-        # support both ways and, once seen, HSVColor is no longer consulted.
-        # Without it, HSVColor decides, and never downgrades a bulb that
-        # already proved it can do colour.
-        stated = light_type_color_support(props)
-        if stated is not None:
-            self._light_type_known = True
-            self._set_color_support(stated)
-        elif not self._light_type_known and self._color_support is not True:
-            support = hsv_color_support(props)
+        # Never downgrade a bulb that already proved it can do colour.
+        if self._color_support is not True:
+            support = detect_color_support(props)
             if support is not None:
                 self._set_color_support(support)
 

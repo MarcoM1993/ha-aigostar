@@ -40,7 +40,7 @@ The integration communicates via the Alibaba Cloud IoT API Gateway using x-ca-si
 | HSVColor | struct | Hue 0-360, Saturation 0-100, Value 1-100 | Color, RGBCCT bulbs only (may arrive as a JSON string) |
 | LightType | enum | 0-4 | What the bulb is: 0=C, 1=CW, 2=RGB, 3=RGBC, 4=RGBCW (the white/CCT "Filament lamp" a1gRg58FW1e reports 1 and has no HSVColor in its TSL) |
 
-Colour support (`light.py`): a readable `LightType` decides it, both ways and for good (2/3/4 → `COLOR_TEMP` + `HS`, 0/1 → `COLOR_TEMP`); without one, a readable `HSVColor` grants `HS` and nothing ever retracts it. `COLOR_TEMP` is kept for every `LightType`, C (no CCT) included: no such bulb has been seen, and dropping it would change existing entities on the strength of a TSL label.
+Colour support (`light.py`) only ever grows: a readable `LightType` 2/3/4 or a readable `HSVColor` grants `HS`, and nothing retracts it. `LightType` 0/1 does not overrule a readable `HSVColor` (no colour bulb has been seen, and a wrong or default `LightType` must not take colour away from users who have it). `COLOR_TEMP` is kept for every `LightType`, C (no CCT) included: no such bulb has been seen, and dropping it would change existing entities on the strength of a TSL label.
 
 Fans (`categoryKey` "fan", productKey a1mZFNZz7pq):
 
