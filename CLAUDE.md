@@ -38,6 +38,9 @@ The integration communicates via the Alibaba Cloud IoT API Gateway using x-ca-si
 | ColorTemperature | int | 0-100 | 0=warm 2700K, 100=cool 6500K |
 | LightMode | enum | 0/1 | 0=white, 1=color |
 | HSVColor | struct | Hue 0-360, Saturation 0-100, Value 1-100 | Color, RGBCCT bulbs only (may arrive as a JSON string) |
+| LightType | enum | 0-4 | What the bulb is: 0=C, 1=CW, 2=RGB, 3=RGBC, 4=RGBCW (the white/CCT "Filament lamp" a1gRg58FW1e reports 1 and has no HSVColor in its TSL) |
+
+Colour support (`light.py`): a readable `LightType` decides it, both ways and for good (2/3/4 → `COLOR_TEMP` + `HS`, 0/1 → `COLOR_TEMP`); without one, a readable `HSVColor` grants `HS` and nothing ever retracts it. `COLOR_TEMP` is kept for every `LightType`, C (no CCT) included: no such bulb has been seen, and dropping it would change existing entities on the strength of a TSL label.
 
 Fans (`categoryKey` "fan", productKey a1mZFNZz7pq):
 
@@ -62,7 +65,9 @@ Kettles:
 
 ### Device types
 
-`devices.resolve_device_type()` decides each device's type in the coordinator, in this order: what the TSL properties prove (`LightSwitch` → light, which wins so a working light is never lost; `powerstate`+`windspeed` → fan; `HeatingSwitch`+`Target_temperature` → kettle); what the device already was in this session; the type of the fan/water_heater/light entity it already has in the entity registry (a device offline at restart keeps its type); `categoryKey`/`productName` (productName is localized, so it is only a hint for devices never seen before). Anything unrecognized stays a light. Only a type proved by properties is `type_confirmed`. Every platform goes through `entity.async_setup_device_entities()`: a device gets entities for its current type, and once its type is confirmed each platform removes the registry entries it owns for any other type (unique_id suffixes included) and builds the right ones. A guess never deletes anything.
+`devices.resolve_device_type()` decides each device's type in the coordinator, in this order: what the TSL properties prove (`LightSwitch` → light, which wins so a working light is never lost; `powerstate`+`windspeed` → fan; `HeatingSwitch`+`Target_temperature` → kettle); what the device already was in this session; gateway metadata (`devices.is_gateway()`: `nodeType` "GATEWAY" or `isEdgeGateway` true → `gateway`, a type no platform serves); the type of the fan/water_heater/light entity it already has in the entity registry (a device offline at restart keeps its type); `categoryKey`/`productName` (productName is localized, so it is only a hint for devices never seen before). Anything unrecognized stays a light. Only a type proved by properties is `type_confirmed`. Every platform goes through `entity.async_setup_device_entities()`: a device gets entities for its current type, and once its type is confirmed each platform removes the registry entries it owns for any other type (unique_id suffixes included) and builds the right ones. A guess never deletes anything.
+
+Gateways: the check sits before the registry because earlier versions registered a light for every device, gateways included. That light is never deleted (metadata is not proof): it stays in the registry, no longer provided, until the user removes it. Only `nodeType` "DEVICE" and `isEdgeGateway` false have been seen on a real account; "GATEWAY" is assumed from Alibaba's naming.
 
 ## File Structure
 
@@ -77,7 +82,7 @@ custom_components/aigostar/
 ├── devices.py       — Device type classification and defensive parsing of TSL values
 ├── entity.py        — AigostarEntity base (online state, post-command grace window, commands) + discovery helper
 ├── fan.py           — FanEntity: on/off, speed, presets, swing
-├── light.py         — LightEntity: brightness, color temperature, HS color (per-device capability)
+├── light.py         — LightEntity: brightness, color temperature, HS color (per-device capability from LightType, HSVColor fallback)
 ├── manifest.json    — HA integration metadata
 ├── number.py        — NumberEntity: fan auto-off timer
 ├── services.yaml    — sync_devices service definition
