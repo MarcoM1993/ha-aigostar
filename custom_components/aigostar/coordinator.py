@@ -390,8 +390,8 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
             self._app_secret,
         )
 
-    async def async_fetch_product_tsl(self, iot_id: str) -> Any:
-        """Read the thing model (TSL) of the product a device belongs to."""
+    async def async_fetch_product_tsl(self, iot_id: str) -> tuple[str, Any]:
+        """Read the TSL of the product a device belongs to: (apiVer that answered, TSL)."""
         return await self._async_call_with_auth_retry(
             get_thing_tsl_sync,
             iot_id,

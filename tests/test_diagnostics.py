@@ -9,6 +9,7 @@ from tests.fake_cloud import FakeCloud, async_setup_coordinator
 
 from custom_components.aigostar.alibaba_api import (  # noqa: E402
     AlibabaIoTError,
+    TslUnavailableError,
     get_thing_tsl_sync,
 )
 from custom_components.aigostar.diagnostics import (  # noqa: E402
@@ -17,7 +18,8 @@ from custom_components.aigostar.diagnostics import (  # noqa: E402
 )
 
 BULB_TSL = {
-    "profile": {"productKey": "pk_bulb"},
+    "profile": {"productKey": "pk_bulb", "deviceName": "dn_bulb_a"},
+    "link": "/sys/pk_bulb/dn_bulb_a/thing/",
     "properties": [
         {"identifier": "LightSwitch", "dataType": {"type": "bool"}},
         {"identifier": "WIFI_AP_BSSID", "dataType": {"type": "text"}},
@@ -49,16 +51,26 @@ class TestDiagnostics(unittest.IsolatedAsyncioTestCase):
                 _device("denied", "pk_bulb", "Bedroom", 1),
             ],
             {
-                "bulb_a": {"LightSwitch": 1, "WIFI_AP_BSSID": "aa:bb:cc:dd:ee:ff"},
+                "bulb_a": {
+                    "LightSwitch": 1,
+                    "WIFI_AP_BSSID": "aa:bb:cc:dd:ee:ff",
+                    "WiFI_RSSI": -60,
+                    "MachineStatus": 2,
+                    "LocationMode": 1,
+                    "TokenCount": 3,
+                },
                 "bulb_b": {"LightSwitch": 0},
                 "strip": {"powerstate": 1, "Brightness": 40},
             },
         )
         self.cloud.tsl = {"pk_bulb": BULB_TSL}
         self.cloud.tsl_errors = {
-            "pk_strip": AlibabaIoTError(
-                460, {"code": 460, "message": "request parameter error", "localizedMsg": "bad"}
-            ),
+            "pk_strip": TslUnavailableError({
+                "1.0.2": AlibabaIoTError(
+                    460, {"code": 460, "message": "request parameter error", "localizedMsg": "bad"}
+                ),
+                "1.0.0": AlibabaIoTError(29003, {"code": 29003, "message": "no permission"}),
+            }),
         }
         self.cloud.get_errors = {
             "denied": AlibabaIoTError(
@@ -77,11 +89,22 @@ class TestDiagnostics(unittest.IsolatedAsyncioTestCase):
         bulb = diag["products"]["pk_bulb"]
         self.assertEqual(bulb["productName"], "name_pk_bulb")
         self.assertEqual(bulb["categoryKey"], "cat_pk_bulb")
-        # The TSL only describes the properties: their identifiers stay readable
-        self.assertEqual(bulb["tsl"], BULB_TSL)
+        self.assertEqual(bulb["tsl_api_ver"], "1.0.2")
+        # The TSL only describes the properties: their identifiers stay readable,
+        # while the device it was read through is removed from it
+        self.assertEqual(bulb["tsl"]["properties"], BULB_TSL["properties"])
+        self.assertEqual(bulb["tsl"]["profile"], {"productKey": "pk_bulb", "deviceName": REDACTED})
+        self.assertEqual(bulb["tsl"]["link"], f"/sys/pk_bulb/{REDACTED}/thing/")
+        # Both apiVer answers are kept when neither works
+        strip = diag["products"]["pk_strip"]
+        self.assertNotIn("tsl", strip)
+        self.assertNotIn("tsl_api_ver", strip)
         self.assertEqual(
-            diag["products"]["pk_strip"]["tsl_error"],
-            {"code": 460, "message": "request parameter error", "localized_message": "bad"},
+            strip["tsl_error"],
+            {
+                "1.0.2": {"code": 460, "message": "request parameter error", "localized_message": "bad"},
+                "1.0.0": {"code": 29003, "message": "no permission", "localized_message": None},
+            },
         )
 
     async def test_devices_carry_properties_and_errors(self) -> None:
@@ -106,8 +129,8 @@ class TestDiagnostics(unittest.IsolatedAsyncioTestCase):
         dumped = json.dumps(diag)
 
         for secret in (
-            "bulb_a", "dn_bulb_a", "Kitchen", "owner@example.com",
-            "aa:bb:cc:dd:ee:ff", "u@example.com",
+            "bulb_a", "dn_bulb_a", "dn_bulb_b", "dn_strip", "dn_denied",
+            "Kitchen", "owner@example.com", "aa:bb:cc:dd:ee:ff",
         ):
             self.assertNotIn(secret, dumped)
 
@@ -122,6 +145,22 @@ class TestDiagnostics(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(with_bssid["cloud_properties"]["WIFI_AP_BSSID"], REDACTED)
         self.assertEqual(with_bssid["polled_properties"]["WIFI_AP_BSSID"], REDACTED)
         self.assertEqual(with_bssid["cloud_properties"]["LightSwitch"], 1)
+        # Property identifiers are matched whole: words that merely contain
+        # "mac", "location" or "token" keep their values
+        for key, value in (
+            ("WiFI_RSSI", -60), ("MachineStatus", 2), ("LocationMode", 1), ("TokenCount", 3),
+        ):
+            self.assertEqual(with_bssid["cloud_properties"][key], value)
+            self.assertEqual(with_bssid["polled_properties"][key], value)
+
+    async def test_account_email_is_scrubbed_wherever_it_appears(self) -> None:
+        self.entry.data = {"email": "u@example.com", "password": "pw"}
+        self.cloud.tsl["pk_bulb"] = dict(BULB_TSL, desc="owned by u@example.com")
+        diag = await async_get_config_entry_diagnostics(self.hass, self.entry)
+        dumped = json.dumps(diag)
+        self.assertNotIn("u@example.com", dumped)
+        self.assertNotIn('"pw"', dumped)
+        self.assertEqual(diag["products"]["pk_bulb"]["tsl"]["desc"], f"owned by {REDACTED}")
 
 
 class TestThingTslApi(unittest.TestCase):
@@ -137,8 +176,13 @@ class TestThingTslApi(unittest.TestCase):
             return {"code": 200, "data": json.dumps(BULB_TSL)}
 
         with patch(self.CALL, side_effect=fake_call):
-            self.assertEqual(get_thing_tsl_sync("dev", "k", "s", "tok"), BULB_TSL)
+            self.assertEqual(get_thing_tsl_sync("dev", "k", "s", "tok"), ("1.0.0", BULB_TSL))
         self.assertEqual(calls, ["1.0.2", "1.0.0"])
+
+    def test_first_version_that_answers_is_reported(self) -> None:
+        with patch(self.CALL, return_value={"code": 200, "data": BULB_TSL}) as call:
+            self.assertEqual(get_thing_tsl_sync("dev", "k", "s", "tok"), ("1.0.2", BULB_TSL))
+        self.assertEqual(call.call_count, 1)
 
     def test_auth_error_is_raised_at_once_for_the_token_retry(self) -> None:
         with patch(self.CALL, side_effect=AlibabaIoTError(401, {"code": 401})) as call:
@@ -147,12 +191,15 @@ class TestThingTslApi(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 401)
         self.assertEqual(call.call_count, 1)
 
-    def test_raises_the_last_error_when_every_version_fails(self) -> None:
+    def test_keeps_every_version_error_when_all_fail(self) -> None:
         errors = [AlibabaIoTError(460, {"code": 460}), AlibabaIoTError(29003, {"code": 29003})]
         with patch(self.CALL, side_effect=errors):
-            with self.assertRaises(AlibabaIoTError) as ctx:
+            with self.assertRaises(TslUnavailableError) as ctx:
                 get_thing_tsl_sync("dev", "k", "s", "tok")
-        self.assertEqual(ctx.exception.code, 29003)
+        self.assertEqual(
+            {api_ver: err.code for api_ver, err in ctx.exception.errors.items()},
+            {"1.0.2": 460, "1.0.0": 29003},
+        )
 
 
 if __name__ == "__main__":

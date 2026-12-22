@@ -399,6 +399,16 @@ class AlibabaIoTError(ValueError):
         super().__init__(f"Alibaba IoT error code={code}: {result}")
 
 
+class TslUnavailableError(ValueError):
+    """Every apiVer of /thing/tsl/get was refused; errors maps each one to its error."""
+
+    def __init__(self, errors: dict[str, AlibabaIoTError]) -> None:
+        self.errors = errors
+        super().__init__(
+            "; ".join(f"apiVer {api_ver}: {err}" for api_ver, err in errors.items())
+        )
+
+
 # =====================================================================
 #  Step 3: Region discovery -> OA host
 # =====================================================================
@@ -611,14 +621,15 @@ def set_device_properties_sync(
 
 def get_thing_tsl_sync(
     iot_id: str, app_key: str, app_secret: str, iot_token: str,
-) -> Any:
-    """Fetch the thing model (TSL) of a device's product.
+) -> tuple[str, Any]:
+    """Fetch the thing model (TSL) of a device's product: (apiVer that answered, TSL).
 
     The TSL lists every property identifier with its type and range: it is what
     is needed to support a device the integration does not know yet. The cloud
-    may return it as a JSON string; it is decoded when it is one.
+    may return it as a JSON string; it is decoded when it is one. When every
+    apiVer is refused, TslUnavailableError carries the error of each.
     """
-    last_error: AlibabaIoTError | None = None
+    errors: dict[str, AlibabaIoTError] = {}
     for api_ver in TSL_API_VERSIONS:
         try:
             result = _call_sync(
@@ -628,7 +639,7 @@ def get_thing_tsl_sync(
         except AlibabaIoTError as exc:
             if exc.code in (IOT_ERR_UNAUTHORIZED, IOT_ERR_REQUEST_REQUIRED):
                 raise  # the caller renews the token and asks again
-            last_error = exc
+            errors[api_ver] = exc
             continue
         data = result.get("data")
         if isinstance(data, str):
@@ -636,6 +647,5 @@ def get_thing_tsl_sync(
                 data = json.loads(data)
             except ValueError:
                 pass
-        return data
-    assert last_error is not None
-    raise last_error
+        return api_ver, data
+    raise TslUnavailableError(errors)

@@ -28,8 +28,10 @@ class FakeCloud:
         self.set_calls: list[tuple[str, dict[str, Any]]] = []
         self.set_errors: dict[str, Exception] = {}
         self.get_errors: dict[str, Exception] = {}
-        # TSL per productKey, or the error reading it raises
+        # TSL per productKey, or the error reading it raises; tsl_api_ver is the
+        # apiVer the fake reports as the one that answered
         self.tsl: dict[str, Any] = {}
+        self.tsl_api_ver = "1.0.2"
         self.tsl_errors: dict[str, Exception] = {}
         self.tsl_calls: list[str] = []
         self._stack: ExitStack | None = None
@@ -50,7 +52,7 @@ class FakeCloud:
         )
         if product_key in self.tsl_errors:
             raise self.tsl_errors[product_key]
-        return self.tsl.get(product_key)
+        return self.tsl_api_ver, self.tsl.get(product_key)
 
     def _set_props(self, iot_id, items, app_key, app_secret, iot_token):
         if iot_id in self.set_errors:

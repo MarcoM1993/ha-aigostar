@@ -136,7 +136,7 @@ Device control is performed via the same API gateway used by the AigoSmart app.
 ### Reporting a device or a problem
 Download the diagnostics: **Settings** → **Devices & services** → **Aigostar** → **⋮** → **Download diagnostics**, and attach the file to your issue.
 
-For each device it contains the account metadata (product, category, online state), the properties the cloud reports and any error the cloud returns. For each product it also contains the TSL, the list of properties a new device type needs. Your email, password, device IDs, device names and Wi-Fi details are replaced by `**REDACTED**`. Have a look at the file before you share it.
+For each device it contains the account metadata (product, category, online state), the properties the cloud reports and any error the cloud returns. For each product it also contains the TSL, the list of properties a new device type needs. Your email, device IDs, device names and Wi-Fi details (BSSID, SSID, MAC and IP addresses) are replaced by `**REDACTED**`, wherever they appear. Have a look at the file before you share it.
 
 ## Support This Project
 
