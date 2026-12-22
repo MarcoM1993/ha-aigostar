@@ -90,13 +90,21 @@ async def async_setup_entry(
 def detect_color_support(props: dict[str, Any]) -> bool | None:
     """Decide from a property snapshot whether a bulb can do colour.
 
-    HSVColor proves colour support. LightMode alone does not (white-only
-    TG7100C bulbs expose it too), but a snapshot carrying LightMode, or switch
-    and brightness, without HSVColor is a white-only bulb. Anything else is
-    inconclusive and returns None.
+    A readable HSVColor (numeric Hue and Saturation) proves colour support; an
+    HSVColor that is null or unparsable proves nothing either way. LightMode
+    alone does not prove colour (white-only TG7100C bulbs expose it too), but a
+    snapshot carrying LightMode, or switch and brightness, without HSVColor is a
+    white-only bulb. Anything else is inconclusive and returns None.
     """
     if PROP_HSV_COLOR in props:
-        return True
+        hsv = to_struct(props[PROP_HSV_COLOR])
+        if (
+            hsv is not None
+            and to_number(hsv.get(HSV_KEY_HUE)) is not None
+            and to_number(hsv.get(HSV_KEY_SATURATION)) is not None
+        ):
+            return True
+        return None
     if PROP_LIGHT_MODE in props or (PROP_SWITCH in props and PROP_BRIGHTNESS in props):
         return False
     return None

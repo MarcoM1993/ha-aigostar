@@ -233,6 +233,25 @@ class TestLightColor(unittest.IsolatedAsyncioTestCase):
             await white.async_turn_on(hs_color=(0, 100), brightness=255)
             self.assertEqual(cloud.set_calls[-1], ("white", {"LightSwitch": 1, "Brightness": 100}))
 
+    async def test_unreadable_hsvcolor_does_not_prove_color(self) -> None:
+        for unreadable in (None, "not json", {"Hue": None, "Saturation": 100}):
+            cloud = FakeCloud(
+                [{"iotId": "w", "status": 1}],
+                {"w": dict(WHITE_PROPS, HSVColor=unreadable)},
+            )
+            with cloud:
+                hass, entry, coord = await async_setup_coordinator()
+                light = (await async_setup_platform(hass, entry, coord, setup_lights))["w"]
+                self.assertEqual(light._attr_supported_color_modes, {ColorMode.COLOR_TEMP})
+                await light.async_turn_on(hs_color=(0, 100), brightness=255)
+                self.assertNotIn("HSVColor", cloud.set_calls[-1][1])
+
+                # A readable HSVColor later still proves colour support
+                cloud.props["w"]["HSVColor"] = {"Hue": 30, "Saturation": 80, "Value": 100}
+                light._last_command_mono = None  # skip the post-command grace window
+                await coord.async_refresh()
+                self.assertIn(ColorMode.HS, light._attr_supported_color_modes)
+
     async def test_garbage_values_do_not_break_the_update(self) -> None:
         cloud = FakeCloud(
             [{"iotId": "rgb", "status": 1}],
