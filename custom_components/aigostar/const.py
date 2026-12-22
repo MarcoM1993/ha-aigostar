@@ -22,10 +22,23 @@ PROP_BRIGHTNESS = "Brightness"        # int   1-100 (percentage)
 PROP_COLOR_TEMP = "ColorTemperature"  # int   0-100 (0=warm 2700K, 100=cool 6500K)
 PROP_LIGHT_MODE = "LightMode"         # enum  0=white 1=color(RGB)
 PROP_HSV_COLOR  = "HSVColor"          # struct {Hue:0-360, Saturation:0-100, Value:1-100}
+PROP_LIGHT_TYPE = "LightType"         # enum  0=C 1=CW 2=RGB 3=RGBC 4=RGBCW (what the bulb is)
 
 # LightMode values
 LIGHT_MODE_WHITE = 0
 LIGHT_MODE_COLOR = 1
+
+# LightType values, as named in the TSL. The "Filament lamp" (a1gRg58FW1e,
+# white/CCT, no HSVColor in its TSL) reports CW.
+LIGHT_TYPE_C     = 0
+LIGHT_TYPE_CW    = 1
+LIGHT_TYPE_RGB   = 2
+LIGHT_TYPE_RGBC  = 3
+LIGHT_TYPE_RGBCW = 4
+LIGHT_TYPES = frozenset(
+    {LIGHT_TYPE_C, LIGHT_TYPE_CW, LIGHT_TYPE_RGB, LIGHT_TYPE_RGBC, LIGHT_TYPE_RGBCW}
+)
+LIGHT_TYPES_WITH_COLOR = frozenset({LIGHT_TYPE_RGB, LIGHT_TYPE_RGBC, LIGHT_TYPE_RGBCW})
 
 # HSVColor struct members and ranges (RGBCCT bulbs)
 HSV_KEY_HUE        = "Hue"
@@ -53,10 +66,16 @@ FAN_SPEEDS = [1, 2, 3]
 FAN_PRESET_MODES = {0: "normal", 1: "natural", 2: "sleep"}
 FAN_TIMER_MAX_HOURS = 24
 
-# Device types, decided per device by devices.classify_device()
-DEVICE_TYPE_LIGHT  = "light"
-DEVICE_TYPE_KETTLE = "kettle"
-DEVICE_TYPE_FAN    = "fan"
+# Device types, decided per device by devices.resolve_device_type()
+DEVICE_TYPE_LIGHT   = "light"
+DEVICE_TYPE_KETTLE  = "kettle"
+DEVICE_TYPE_FAN     = "fan"
+DEVICE_TYPE_GATEWAY = "gateway"  # no platform serves it: a gateway gets no entities
+
+# /uc/listBindingByAccount metadata that marks a gateway. Only nodeType
+# "DEVICE" and isEdgeGateway false have been seen; "GATEWAY" is Alibaba's
+# name for the gateway node type, not yet seen on a real account.
+NODE_TYPE_GATEWAY = "GATEWAY"
 
 # Fallback hints used only while a device has not reported its properties yet
 CATEGORY_FAN       = "fan"

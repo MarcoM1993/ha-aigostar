@@ -62,8 +62,12 @@ class AigostarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                         send_verification_code_sync, self._email,
                     )
                 except Exception as exc:
+                    # No code is on its way: say so here, instead of asking
+                    # for a code that will never arrive.
                     _LOGGER.warning("Failed to send verification code: %s", exc)
-                return await self.async_step_verify()
+                    errors["base"] = "code_not_sent"
+                else:
+                    return await self.async_step_verify()
 
             except ValueError as exc:
                 _LOGGER.warning("Aigostar login failed: %s", exc)
@@ -108,6 +112,7 @@ class AigostarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             step_id="verify",
             data_schema=STEP_VERIFY_SCHEMA,
             errors=errors,
+            description_placeholders={"email": self._email},
         )
 
     async def _finish_login(self, session: dict, user_input: dict) -> FlowResult:
