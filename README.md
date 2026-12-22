@@ -32,7 +32,7 @@ Control your Aigostar devices directly from Home Assistant — no local flashing
 
 The device type is detected from the properties each device reports (and, until it has reported any, from its category and product name). Devices that are not recognized are added as lights, as before.
 
-> Other Aigostar smart devices using the AigoSmart app may work but have not been tested. If yours is not recognized, open an issue with the output of `/thing/tsl/get` for it.
+> Other Aigostar smart devices using the AigoSmart app may work but have not been tested. If yours is not recognized, open an issue and attach the integration's diagnostics (see [Reporting a device or a problem](#reporting-a-device-or-a-problem)).
 
 ### RGB bulbs
 
@@ -130,6 +130,11 @@ Device control is performed via the same API gateway used by the AigoSmart app.
 ### New bulbs not appearing
 - Wait up to 30 seconds for auto-sync, or call `aigostar.sync_devices`
 - You can also reload the integration: **Settings** → **Integrations** → **Aigostar** → **⋮** → **Reload**
+
+### Reporting a device or a problem
+Download the diagnostics: **Settings** → **Devices & services** → **Aigostar** → **⋮** → **Download diagnostics**, and attach the file to your issue.
+
+For each device it contains the account metadata (product, category, online state), the properties the cloud reports and any error the cloud returns. For each product it also contains the TSL, the list of properties a new device type needs. Your email, password, device IDs, device names and Wi-Fi details are replaced by `**REDACTED**`. Have a look at the file before you share it.
 
 ## Support This Project
 

@@ -27,13 +27,30 @@ class FakeCloud:
         self.props = props
         self.set_calls: list[tuple[str, dict[str, Any]]] = []
         self.set_errors: dict[str, Exception] = {}
+        self.get_errors: dict[str, Exception] = {}
+        # TSL per productKey, or the error reading it raises
+        self.tsl: dict[str, Any] = {}
+        self.tsl_errors: dict[str, Exception] = {}
+        self.tsl_calls: list[str] = []
         self._stack: ExitStack | None = None
 
     def _list_devices(self, app_key, app_secret, iot_token):
         return [dict(dev) for dev in self.devices]
 
     def _get_props(self, iot_id, app_key, app_secret, iot_token):
+        if iot_id in self.get_errors:
+            raise self.get_errors[iot_id]
         return dict(self.props.get(iot_id, {}))
+
+    def _get_tsl(self, iot_id, app_key, app_secret, iot_token):
+        self.tsl_calls.append(iot_id)
+        product_key = next(
+            (dev.get("productKey") for dev in self.devices if dev.get("iotId") == iot_id),
+            None,
+        )
+        if product_key in self.tsl_errors:
+            raise self.tsl_errors[product_key]
+        return self.tsl.get(product_key)
 
     def _set_props(self, iot_id, items, app_key, app_secret, iot_token):
         if iot_id in self.set_errors:
@@ -50,6 +67,9 @@ class FakeCloud:
         )
         self._stack.enter_context(
             patch(f"{COORDINATOR}.set_device_properties_sync", side_effect=self._set_props)
+        )
+        self._stack.enter_context(
+            patch(f"{COORDINATOR}.get_thing_tsl_sync", side_effect=self._get_tsl)
         )
         return self
 

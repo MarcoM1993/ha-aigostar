@@ -23,12 +23,18 @@ import urllib.error
 import uuid
 from typing import Any
 
+from .const import IOT_ERR_REQUEST_REQUIRED, IOT_ERR_UNAUTHORIZED
+
 _LOGGER = logging.getLogger(__name__)
 
 # --- Alibaba Cloud IoT Gateway ---
 BASE_URL     = "https://eu-central-1.api-iot.aliyuncs.com"
 PATH_GET     = "/thing/properties/get"
 PATH_SET     = "/thing/properties/set"
+PATH_TSL     = "/thing/tsl/get"
+# The thing model API is documented at 1.0.2, while the property calls work at
+# 1.0.0: try both, so a gateway that refuses one version still answers.
+TSL_API_VERSIONS = ("1.0.2", "1.0.0")
 PATH_DEVICES = "/uc/listBindingByAccount"
 PATH_CREATE_SESSION = "/account/createSessionByAuthCode"
 PATH_REFRESH = "/account/checkOrRefreshSession"
@@ -601,3 +607,35 @@ def set_device_properties_sync(
         app_key, app_secret, iot_token,
     )
     _LOGGER.debug("SET OK [%s]: %s", iot_id, items)
+
+
+def get_thing_tsl_sync(
+    iot_id: str, app_key: str, app_secret: str, iot_token: str,
+) -> Any:
+    """Fetch the thing model (TSL) of a device's product.
+
+    The TSL lists every property identifier with its type and range: it is what
+    is needed to support a device the integration does not know yet. The cloud
+    may return it as a JSON string; it is decoded when it is one.
+    """
+    last_error: AlibabaIoTError | None = None
+    for api_ver in TSL_API_VERSIONS:
+        try:
+            result = _call_sync(
+                PATH_TSL, {"iotId": iot_id},
+                app_key, app_secret, iot_token, api_ver=api_ver,
+            )
+        except AlibabaIoTError as exc:
+            if exc.code in (IOT_ERR_UNAUTHORIZED, IOT_ERR_REQUEST_REQUIRED):
+                raise  # the caller renews the token and asks again
+            last_error = exc
+            continue
+        data = result.get("data")
+        if isinstance(data, str):
+            try:
+                data = json.loads(data)
+            except ValueError:
+                pass
+        return data
+    assert last_error is not None
+    raise last_error

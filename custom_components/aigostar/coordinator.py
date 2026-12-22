@@ -19,6 +19,7 @@ from .alibaba_api import (
     AlibabaIoTError,
     full_login_sync,
     get_device_properties_sync,
+    get_thing_tsl_sync,
     list_devices_sync,
     refresh_iot_token_sync,
     set_device_properties_sync,
@@ -375,3 +376,25 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
             if self.data and iot_id in self.data:
                 self.data[iot_id].online = False
             return False
+
+    # ------------------------------------------------------------------
+    # Diagnostics
+    # ------------------------------------------------------------------
+
+    async def async_fetch_device_properties(self, iot_id: str) -> dict[str, Any]:
+        """Read a device's properties now, offline devices included (cached shadow)."""
+        return await self._async_call_with_auth_retry(
+            get_device_properties_sync,
+            iot_id,
+            self._app_key,
+            self._app_secret,
+        )
+
+    async def async_fetch_product_tsl(self, iot_id: str) -> Any:
+        """Read the thing model (TSL) of the product a device belongs to."""
+        return await self._async_call_with_auth_retry(
+            get_thing_tsl_sync,
+            iot_id,
+            self._app_key,
+            self._app_secret,
+        )
