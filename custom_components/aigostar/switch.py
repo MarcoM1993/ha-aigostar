@@ -65,13 +65,21 @@ async def async_setup_entry(
 ) -> None:
     coordinator: AigostarCoordinator = hass.data[DOMAIN][entry.entry_id]
 
-    def _factory(dev_data: AigostarDeviceData) -> list[AigostarPropertySwitch]:
-        return [
+    async_setup_device_entities(
+        hass,
+        entry,
+        coordinator,
+        async_add_entities,
+        "switch",
+        {
+            device_type: tuple(description.key for description in descriptions)
+            for device_type, descriptions in SWITCHES.items()
+        },
+        lambda dev_data: [
             AigostarPropertySwitch(coordinator, dev_data, description)
             for description in SWITCHES.get(dev_data.device_type, ())
-        ]
-
-    async_setup_device_entities(entry, coordinator, async_add_entities, _factory)
+        ],
+    )
 
 
 class AigostarPropertySwitch(AigostarEntity, SwitchEntity):

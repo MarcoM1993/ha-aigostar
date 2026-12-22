@@ -20,6 +20,8 @@ from .coordinator import AigostarCoordinator, AigostarDeviceData
 from .devices import to_int
 from .entity import AigostarEntity, async_setup_device_entities
 
+TIMER_SUFFIX = "timer"
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -28,12 +30,15 @@ async def async_setup_entry(
 ) -> None:
     coordinator: AigostarCoordinator = hass.data[DOMAIN][entry.entry_id]
 
-    def _factory(dev_data: AigostarDeviceData) -> list[AigostarFanTimer]:
-        if dev_data.device_type != DEVICE_TYPE_FAN:
-            return []
-        return [AigostarFanTimer(coordinator, dev_data)]
-
-    async_setup_device_entities(entry, coordinator, async_add_entities, _factory)
+    async_setup_device_entities(
+        hass,
+        entry,
+        coordinator,
+        async_add_entities,
+        "number",
+        {DEVICE_TYPE_FAN: (TIMER_SUFFIX,)},
+        lambda dev_data: [AigostarFanTimer(coordinator, dev_data)],
+    )
 
 
 class AigostarFanTimer(AigostarEntity, NumberEntity):
@@ -53,7 +58,7 @@ class AigostarFanTimer(AigostarEntity, NumberEntity):
         coordinator: AigostarCoordinator,
         dev_data: AigostarDeviceData,
     ) -> None:
-        super().__init__(coordinator, dev_data, unique_id_suffix="timer")
+        super().__init__(coordinator, dev_data, unique_id_suffix=TIMER_SUFFIX)
         self._value: int | None = None
         self._apply_initial_props(dev_data)
 

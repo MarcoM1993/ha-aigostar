@@ -24,7 +24,7 @@ from homeassistant.components.light import (
     LightEntity,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import (
@@ -50,7 +50,7 @@ from .const import (
 )
 from .coordinator import AigostarCoordinator, AigostarDeviceData
 from .devices import to_bool, to_int, to_number, to_struct
-from .entity import AigostarEntity, async_remove_entity
+from .entity import AigostarEntity, async_setup_device_entities
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -61,30 +61,17 @@ async def async_setup_entry(
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     coordinator: AigostarCoordinator = hass.data[DOMAIN][entry.entry_id]
-    known_ids: set[str] = set()
-    not_lights: set[str] = set()
-
-    @callback
-    def _async_discover_new_entities() -> None:
-        current_data = coordinator.data or {}
-        new_entities: list[AigostarLight] = []
-        for iot_id, dev_data in current_data.items():
-            if dev_data.device_type != DEVICE_TYPE_LIGHT:
-                # Fans and kettles used to get a light entity: drop it once their
-                # properties prove what they are (never on a metadata guess).
-                if dev_data.type_confirmed and iot_id not in not_lights:
-                    not_lights.add(iot_id)
-                    async_remove_entity(hass, "light", iot_id)
-                continue
-            if iot_id not in known_ids:
-                known_ids.add(iot_id)
-                new_entities.append(AigostarLight(coordinator, dev_data))
-        if new_entities:
-            _LOGGER.info("Aigostar: adding %d light entities", len(new_entities))
-            async_add_entities(new_entities)
-
-    _async_discover_new_entities()
-    entry.async_on_unload(coordinator.async_add_listener(_async_discover_new_entities))
+    # Fans and kettles used to get a light entity too: it is removed once
+    # their properties prove what they are.
+    async_setup_device_entities(
+        hass,
+        entry,
+        coordinator,
+        async_add_entities,
+        "light",
+        {DEVICE_TYPE_LIGHT: (None,)},
+        lambda dev_data: [AigostarLight(coordinator, dev_data)],
+    )
 
 
 def detect_color_support(props: dict[str, Any]) -> bool | None:

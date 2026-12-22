@@ -298,12 +298,12 @@ class TestNotLights(unittest.IsolatedAsyncioTestCase):
 
             hass, entry, coord = await async_setup_coordinator(hass)
             lights = await async_setup_platform(hass, entry, coord, setup_lights)
-            self.assertEqual(set(lights), {"bulb", "mystery"})
             self.assertIsNotNone(registry.async_get_entity_id("light", DOMAIN, "bulb"))
             # The kettle proved what it is: its old light goes
             self.assertIsNone(registry.async_get_entity_id("light", DOMAIN, "kettle1"))
-            # The fan is only guessed from its category while offline: nothing is deleted yet
-            self.assertNotIn("fan1", lights)
+            # The offline fan keeps the light it had until it proves otherwise:
+            # its category alone deletes nothing
+            self.assertEqual(set(lights), {"bulb", "mystery", "fan1"})
             self.assertIsNotNone(registry.async_get_entity_id("light", DOMAIN, "fan1"))
 
             # Both offline devices report: the fan is confirmed, "mystery" turns out a fan too
@@ -327,13 +327,13 @@ class TestNotLights(unittest.IsolatedAsyncioTestCase):
             registry.add("light", DOMAIN, "odd")
             hass, entry, coord = await async_setup_coordinator(hass)
             lights = await async_setup_platform(hass, entry, coord, setup_lights)
-            self.assertEqual(lights, {})
-            self.assertIsNotNone(registry.async_get_entity_id("light", DOMAIN, "odd"))
+            # Offline: the registered light wins over the "fan" category
+            self.assertEqual(set(lights), {"odd"})
 
             cloud.devices[0]["status"] = 1
             await coord.async_refresh()
             self.assertEqual(coord.data["odd"].device_type, DEVICE_TYPE_LIGHT)
-            self.assertIn("odd", lights.refresh())
+            self.assertEqual(set(lights.refresh()), {"odd"})
             self.assertIsNotNone(registry.async_get_entity_id("light", DOMAIN, "odd"))
 
     async def test_offline_kettle_keeps_its_type_across_restarts(self) -> None:

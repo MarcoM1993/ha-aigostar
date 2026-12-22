@@ -62,12 +62,15 @@ async def async_setup_entry(
 ) -> None:
     coordinator: AigostarCoordinator = hass.data[DOMAIN][entry.entry_id]
 
-    def _factory(dev_data: AigostarDeviceData) -> list[AigostarKettle]:
-        if dev_data.device_type != DEVICE_TYPE_KETTLE:
-            return []
-        return [AigostarKettle(coordinator, dev_data)]
-
-    async_setup_device_entities(entry, coordinator, async_add_entities, _factory)
+    async_setup_device_entities(
+        hass,
+        entry,
+        coordinator,
+        async_add_entities,
+        "water_heater",
+        {DEVICE_TYPE_KETTLE: (None,)},
+        lambda dev_data: [AigostarKettle(coordinator, dev_data)],
+    )
 
 
 class AigostarKettle(AigostarEntity, WaterHeaterEntity):

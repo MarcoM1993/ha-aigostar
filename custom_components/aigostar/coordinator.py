@@ -320,15 +320,17 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
         return new_data
 
     def _registered_device_type(self, iot_id: str) -> str | None:
-        """Type of the main entity this device already has, if not a light.
+        """Type of the main entity this device already has in the registry.
 
-        Lets a fan or kettle that is offline when Home Assistant starts keep its
-        entities instead of being guessed from metadata again.
+        A device offline when Home Assistant starts keeps the entities it had
+        (a light stays a light, a fan a fan) instead of being guessed from its
+        metadata, which only decides for devices never seen before.
         """
         registry = er.async_get(self.hass)
         for domain, device_type in (
             ("fan", DEVICE_TYPE_FAN),
             ("water_heater", DEVICE_TYPE_KETTLE),
+            ("light", DEVICE_TYPE_LIGHT),
         ):
             if registry.async_get_entity_id(domain, DOMAIN, iot_id) is not None:
                 return device_type

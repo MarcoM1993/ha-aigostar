@@ -61,7 +61,7 @@ The fan also reports `CuTemperature`. It is **not** exposed: the probe sits next
 
 > Turning a kettle on from Home Assistant starts heating remotely, exactly like the AigoSmart app does. Make sure there is water in it.
 
-Fans and kettles were shown as (non-working) lights by earlier versions. Those light entities are removed automatically after the update.
+Fans and kettles were shown as (non-working) lights by earlier versions. Those light entities are removed automatically after the update, as soon as each device is online and reports its properties. In the same way, if a device that has never reported is first guessed wrong from its category or name, the wrong entities are replaced as soon as its properties show what it is.
 
 ## Installation
 

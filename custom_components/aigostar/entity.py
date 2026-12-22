@@ -1,7 +1,7 @@
 """Base entity shared by every Aigostar platform."""
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 import logging
 import time
 from typing import Any
@@ -47,33 +47,55 @@ def build_device_info(dev_data: AigostarDeviceData) -> DeviceInfo:
     )
 
 
+def device_unique_id(iot_id: str, suffix: str | None) -> str:
+    """unique_id of one entity of a device: the iot_id, plus a suffix if any."""
+    return iot_id if suffix is None else f"{iot_id}_{suffix}"
+
+
 @callback
 def async_setup_device_entities(
+    hass: HomeAssistant,
     entry: ConfigEntry,
     coordinator: AigostarCoordinator,
     async_add_entities: AddEntitiesCallback,
-    factory: Callable[[AigostarDeviceData], list[Any]],
+    domain: str,
+    unique_id_suffixes: Mapping[str, tuple[str | None, ...]],
+    build: Callable[[AigostarDeviceData], list[Any]],
 ) -> None:
-    """Add entities for current and future devices of the account.
+    """Keep this platform's entities in step with each device's type.
 
-    The factory returns the entities a device needs on this platform, or an
-    empty list when the device does not belong here. A device that got no
-    entities is asked again on the next refresh, because its type can still
-    change once it reports its properties for the first time.
+    unique_id_suffixes maps every device type this platform serves to the
+    unique_id suffixes of the entities build() creates for one such device
+    (None for the plain iot_id).
+
+    A device gets entities for its current type, guessed or proven. Once its
+    properties prove the type (type_confirmed), the registry entries this
+    platform owns for any other type are removed (a live entity goes with its
+    registry entry) and the right entities are built. Only a proven type
+    removes anything, so a guess never deletes an entity a user may rely on.
     """
-    known_ids: set[str] = set()
+    owned_suffixes = {s for suffixes in unique_id_suffixes.values() for s in suffixes}
+    built_for: dict[str, str] = {}  # iot_id -> device type its entities were built for
+    cleaned_for: dict[str, str] = {}  # iot_id -> proven type already cleaned up for
 
     @callback
     def _async_discover() -> None:
         new_entities: list[Any] = []
         for iot_id, dev_data in (coordinator.data or {}).items():
-            if iot_id in known_ids:
+            device_type = dev_data.device_type
+            if dev_data.type_confirmed and cleaned_for.get(iot_id) != device_type:
+                cleaned_for[iot_id] = device_type
+                keep = set(unique_id_suffixes.get(device_type, ()))
+                for suffix in owned_suffixes - keep:
+                    async_remove_entity(hass, domain, device_unique_id(iot_id, suffix))
+                if built_for.get(iot_id, device_type) != device_type:
+                    del built_for[iot_id]
+            if iot_id in built_for or device_type not in unique_id_suffixes:
                 continue
-            entities = factory(dev_data)
-            if entities:
-                known_ids.add(iot_id)
-                new_entities.extend(entities)
+            built_for[iot_id] = device_type
+            new_entities.extend(build(dev_data))
         if new_entities:
+            _LOGGER.info("Aigostar: adding %d %s entities", len(new_entities), domain)
             async_add_entities(new_entities)
 
     _async_discover()
@@ -86,7 +108,7 @@ def async_remove_entity(hass: HomeAssistant, domain: str, unique_id: str) -> Non
     registry = er.async_get(hass)
     entity_id = registry.async_get_entity_id(domain, DOMAIN, unique_id)
     if entity_id is not None:
-        _LOGGER.info("Aigostar: removing %s, its device is not a %s", entity_id, domain)
+        _LOGGER.info("Aigostar: removing %s, its device turned out to be something else", entity_id)
         registry.async_remove(entity_id)
 
 
@@ -109,11 +131,7 @@ class AigostarEntity(CoordinatorEntity[AigostarCoordinator]):
     ) -> None:
         super().__init__(coordinator)
         self._iot_id = dev_data.iot_id
-        self._attr_unique_id = (
-            dev_data.iot_id
-            if unique_id_suffix is None
-            else f"{dev_data.iot_id}_{unique_id_suffix}"
-        )
+        self._attr_unique_id = device_unique_id(dev_data.iot_id, unique_id_suffix)
         self._attr_device_info = build_device_info(dev_data)
         self._online: bool = dev_data.online
         self._last_command_mono: float | None = None

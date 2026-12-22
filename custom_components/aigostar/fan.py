@@ -50,12 +50,15 @@ async def async_setup_entry(
 ) -> None:
     coordinator: AigostarCoordinator = hass.data[DOMAIN][entry.entry_id]
 
-    def _factory(dev_data: AigostarDeviceData) -> list[AigostarFan]:
-        if dev_data.device_type != DEVICE_TYPE_FAN:
-            return []
-        return [AigostarFan(coordinator, dev_data)]
-
-    async_setup_device_entities(entry, coordinator, async_add_entities, _factory)
+    async_setup_device_entities(
+        hass,
+        entry,
+        coordinator,
+        async_add_entities,
+        "fan",
+        {DEVICE_TYPE_FAN: (None,)},
+        lambda dev_data: [AigostarFan(coordinator, dev_data)],
+    )
 
 
 class AigostarFan(AigostarEntity, FanEntity):

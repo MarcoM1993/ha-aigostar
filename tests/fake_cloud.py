@@ -11,6 +11,7 @@ install_ha_stubs()
 
 from homeassistant.config_entries import ConfigEntry  # noqa: E402
 from homeassistant.core import HomeAssistant  # noqa: E402
+from homeassistant.helpers import entity_registry as er  # noqa: E402
 
 from custom_components.aigostar.const import DOMAIN  # noqa: E402
 from custom_components.aigostar.coordinator import AigostarCoordinator  # noqa: E402
@@ -77,14 +78,22 @@ async def async_setup_coordinator(
     return hass, entry, coordinator
 
 
-async def async_setup_platform(hass, entry, coordinator, setup_entry) -> dict[str, Any]:
-    """Run a platform's async_setup_entry and return its entities by unique_id."""
+async def async_setup_platform(
+    hass, entry, coordinator, setup_entry, domain: str | None = None
+) -> dict[str, Any]:
+    """Run a platform's async_setup_entry and return its entities by unique_id.
+
+    With a domain, added entities are also put in the entity registry, as Home
+    Assistant would do.
+    """
     added: list[Any] = []
 
     def add_entities(entities):
         for entity in entities:
             coordinator.async_add_listener(entity._handle_coordinator_update)
             added.append(entity)
+            if domain is not None:
+                er.async_get(hass).add(domain, DOMAIN, entity._attr_unique_id)
 
     await setup_entry(hass, entry, add_entities)
 

@@ -62,7 +62,7 @@ Kettles:
 
 ### Device types
 
-`devices.resolve_device_type()` decides each device's type in the coordinator, in this order: what the TSL properties prove (`LightSwitch` → light, which wins so a working light is never lost; `powerstate`+`windspeed` → fan; `HeatingSwitch`+`Target_temperature` → kettle); what the device already was in this session; the type of the fan/water_heater entity it already has in the entity registry (a device offline at restart keeps its type); `categoryKey`/`productName` (productName is localized, so it is only a hint). Anything unrecognized stays a light. Only a type proved by properties is `type_confirmed`, and only then does the light platform remove the stale light registry entry of a device that is not a light.
+`devices.resolve_device_type()` decides each device's type in the coordinator, in this order: what the TSL properties prove (`LightSwitch` → light, which wins so a working light is never lost; `powerstate`+`windspeed` → fan; `HeatingSwitch`+`Target_temperature` → kettle); what the device already was in this session; the type of the fan/water_heater/light entity it already has in the entity registry (a device offline at restart keeps its type); `categoryKey`/`productName` (productName is localized, so it is only a hint for devices never seen before). Anything unrecognized stays a light. Only a type proved by properties is `type_confirmed`. Every platform goes through `entity.async_setup_device_entities()`: a device gets entities for its current type, and once its type is confirmed each platform removes the registry entries it owns for any other type (unique_id suffixes included) and builds the right ones. A guess never deletes anything.
 
 ## File Structure
 
