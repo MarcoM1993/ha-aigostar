@@ -68,11 +68,12 @@ def async_setup_device_entities(
     unique_id suffixes of the entities build() creates for one such device
     (None for the plain iot_id).
 
-    A device gets entities for its current type, guessed or proven. Once its
-    properties prove the type (type_confirmed), the registry entries this
-    platform owns for any other type are removed (a live entity goes with its
-    registry entry) and the right entities are built. Only a proven type
-    removes anything, so a guess never deletes an entity a user may rely on.
+    A device gets entities for its current type, guessed or proven; a type no
+    platform serves (a gateway) gets none. Once its properties prove the type
+    (type_confirmed), the registry entries this platform owns for any other
+    type are removed (a live entity goes with its registry entry) and the
+    right entities are built. Only a proven type removes anything, so a guess
+    never deletes an entity a user may rely on.
     """
     owned_suffixes = {s for suffixes in unique_id_suffixes.values() for s in suffixes}
     built_for: dict[str, str] = {}  # iot_id -> device type its entities were built for

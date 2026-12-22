@@ -8,9 +8,11 @@ from typing import Any
 from .const import (
     CATEGORY_FAN,
     DEVICE_TYPE_FAN,
+    DEVICE_TYPE_GATEWAY,
     DEVICE_TYPE_KETTLE,
     DEVICE_TYPE_LIGHT,
     KETTLE_NAME_HINTS,
+    NODE_TYPE_GATEWAY,
     PROP_FAN_POWER,
     PROP_FAN_SPEED,
     PROP_KETTLE_HEATING,
@@ -55,6 +57,16 @@ def device_type_from_metadata(raw_device: dict[str, Any]) -> str:
     return DEVICE_TYPE_LIGHT
 
 
+def is_gateway(raw_device: dict[str, Any]) -> bool:
+    """True when the account metadata marks the device as a gateway.
+
+    That is nodeType "GATEWAY" (any case) or isEdgeGateway true. A mesh
+    gateway such as the "Smart Mesh Gw" only relays its sub-devices.
+    """
+    node_type = str(raw_device.get("nodeType") or "").strip().upper()
+    return node_type == NODE_TYPE_GATEWAY or to_bool(raw_device.get("isEdgeGateway")) is True
+
+
 def resolve_device_type(
     previous: tuple[str, bool] | None,
     registered: str | None,
@@ -64,16 +76,24 @@ def resolve_device_type(
     """Return (device type, confirmed by properties) for one poll.
 
     In order: what the properties prove; what this device already was in this
-    session (a poll without properties must not change it); the type of the
-    entity it already has in the entity registry (a fan or kettle offline at a
-    restart stays one); the account metadata. Only a type proved by properties
-    is "confirmed", and only a confirmed type may delete another entity.
+    session (a poll without properties must not change it); gateway metadata;
+    the type of the entity it already has in the entity registry (a fan or
+    kettle offline at a restart stays one); the account metadata. Only a type
+    proved by properties is "confirmed", and only a confirmed type may delete
+    another entity.
+
+    A gateway gets no entities unless its properties prove a type. Its check
+    comes before the registry because earlier versions registered a light for
+    every device, gateways included; that light is not deleted (the gateway
+    type is not confirmed), it is just no longer provided.
     """
     proven = device_type_from_properties(properties)
     if proven is not None:
         return proven, True
     if previous is not None:
         return previous
+    if is_gateway(raw_device):
+        return DEVICE_TYPE_GATEWAY, False
     if registered is not None:
         return registered, False
     return device_type_from_metadata(raw_device), False

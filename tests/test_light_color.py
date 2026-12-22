@@ -23,6 +23,8 @@ from custom_components.aigostar.devices import (  # noqa: E402
 from custom_components.aigostar.light import (  # noqa: E402
     AigostarLight,
     async_setup_entry as setup_lights,
+    detect_color_support,
+    light_type_color_support,
 )
 from homeassistant.components.light import ColorMode  # noqa: E402
 from homeassistant.core import HomeAssistant  # noqa: E402
@@ -36,6 +38,16 @@ RGB_PROPS = {
     "HSVColor": {"Hue": 120, "Saturation": 100, "Value": 51},
 }
 WHITE_PROPS = {"LightSwitch": 1, "Brightness": 100, "ColorTemperature": 50, "LightMode": 0}
+# What the "Filament lamp" (a1gRg58FW1e) reports: its TSL has LightType but no HSVColor
+FILAMENT_PROPS = {
+    "LightType": 1,
+    "LightSwitch": 1,
+    "ColorTemperature": 0,
+    "LightMode": 0,
+    "Brightness": 90,
+}
+WHITE_AND_COLOR = {ColorMode.COLOR_TEMP, ColorMode.HS}
+WHITE_ONLY = {ColorMode.COLOR_TEMP}
 
 
 class TestClassification(unittest.TestCase):
@@ -273,6 +285,156 @@ class TestLightColor(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(rgb.is_on)
             self.assertEqual(rgb.color_mode, ColorMode.HS)  # unchanged
             self.assertEqual(rgb.hs_color, (120.0, 100.0))  # unchanged
+
+
+class TestLightTypeParsing(unittest.TestCase):
+    def test_known_values(self) -> None:
+        self.assertFalse(light_type_color_support({"LightType": 0}))  # C
+        self.assertFalse(light_type_color_support({"LightType": 1}))  # CW
+        self.assertTrue(light_type_color_support({"LightType": 2}))  # RGB
+        self.assertTrue(light_type_color_support({"LightType": 3}))  # RGBC
+        self.assertTrue(light_type_color_support({"LightType": 4}))  # RGBCW
+        # The cloud may send numbers as text or floats
+        self.assertTrue(light_type_color_support({"LightType": "4"}))
+        self.assertFalse(light_type_color_support({"LightType": 1.0}))
+
+    def test_missing_or_unreadable_states_nothing(self) -> None:
+        for props in (
+            {},
+            {"LightType": None},
+            {"LightType": "garbage"},
+            {"LightType": "nan"},
+            {"LightType": 1.5},
+            {"LightType": 5},
+            {"LightType": -1},
+            {"LightType": {"value": 4}},
+        ):
+            self.assertIsNone(light_type_color_support(props), props)
+
+    def test_either_signal_grants_color(self) -> None:
+        hsv = {"Hue": 30, "Saturation": 80, "Value": 100}
+        self.assertTrue(detect_color_support({"LightType": 4}))
+        self.assertTrue(detect_color_support({"LightType": 1, "HSVColor": hsv}))
+        self.assertTrue(detect_color_support({"LightType": "garbage", "HSVColor": hsv}))
+        self.assertTrue(detect_color_support({"LightType": 2, "HSVColor": None}))
+        self.assertFalse(detect_color_support({"LightType": 1}))
+        self.assertFalse(detect_color_support({"LightType": 0, "HSVColor": None}))
+        self.assertFalse(detect_color_support(dict(WHITE_PROPS)))
+        self.assertIsNone(detect_color_support({"HSVColor": None}))
+        self.assertIsNone(detect_color_support({}))
+
+
+class TestLightType(unittest.IsolatedAsyncioTestCase):
+    async def test_light_type_decides_color_support(self) -> None:
+        cloud = FakeCloud(
+            [
+                {"iotId": iot_id, "status": 1}
+                for iot_id in ("c", "cw", "rgb", "rgbc", "rgbcw", "filament", "cw_hsv")
+            ],
+            {
+                "c": dict(WHITE_PROPS, LightType=0),
+                "cw": dict(WHITE_PROPS, LightType=1),
+                "rgb": dict(WHITE_PROPS, LightType=2),
+                "rgbc": dict(WHITE_PROPS, LightType=3),
+                # A colour bulb only ever used in white mode: no HSVColor yet
+                "rgbcw": dict(WHITE_PROPS, LightType="4"),
+                "filament": dict(FILAMENT_PROPS),
+                # A readable HSVColor still grants colour, whatever LightType says
+                "cw_hsv": dict(RGB_PROPS, LightType=1),
+            },
+        )
+        with cloud:
+            hass, entry, coord = await async_setup_coordinator()
+            lights = await async_setup_platform(hass, entry, coord, setup_lights)
+
+            for iot_id in ("rgb", "rgbc", "rgbcw"):
+                self.assertEqual(lights[iot_id]._attr_supported_color_modes, WHITE_AND_COLOR, iot_id)
+                self.assertEqual(lights[iot_id].color_mode, ColorMode.COLOR_TEMP, iot_id)
+            # C keeps COLOR_TEMP too: dropping it is not proven safe on hardware
+            for iot_id in ("c", "cw", "filament"):
+                self.assertEqual(lights[iot_id]._attr_supported_color_modes, WHITE_ONLY, iot_id)
+                self.assertEqual(lights[iot_id].color_mode, ColorMode.COLOR_TEMP, iot_id)
+            # A wrong or default LightType must not hide colour a bulb proves it has
+            self.assertEqual(lights["cw_hsv"]._attr_supported_color_modes, WHITE_AND_COLOR)
+            self.assertEqual(lights["cw_hsv"].color_mode, ColorMode.HS)
+            self.assertEqual(lights["cw_hsv"].hs_color, (120.0, 100.0))
+
+            # The white-mode colour bulb accepts a colour right away
+            await lights["rgbcw"].async_turn_on(hs_color=(240, 90), brightness=255)
+            self.assertEqual(
+                cloud.set_calls[-1],
+                ("rgbcw", {
+                    "LightSwitch": 1,
+                    "HSVColor": {"Hue": 240, "Saturation": 90, "Value": 100},
+                    "LightMode": 1,
+                }),
+            )
+            self.assertEqual(lights["rgbcw"].color_mode, ColorMode.HS)
+
+            # A CW bulb without HSVColor never receives it
+            await lights["cw"].async_turn_on(hs_color=(0, 100), brightness=255)
+            self.assertEqual(cloud.set_calls[-1], ("cw", {"LightSwitch": 1, "Brightness": 100}))
+
+    async def test_unreadable_light_type_falls_back_to_hsvcolor(self) -> None:
+        for unreadable in (None, "garbage", 9, 2.5):
+            cloud = FakeCloud(
+                [{"iotId": "rgb", "status": 1}, {"iotId": "white", "status": 1}],
+                {
+                    "rgb": dict(RGB_PROPS, LightType=unreadable),
+                    "white": dict(WHITE_PROPS, LightType=unreadable),
+                },
+            )
+            with cloud:
+                hass, entry, coord = await async_setup_coordinator()
+                lights = await async_setup_platform(hass, entry, coord, setup_lights)
+                self.assertEqual(lights["rgb"]._attr_supported_color_modes, WHITE_AND_COLOR)
+                self.assertEqual(lights["rgb"].color_mode, ColorMode.HS)
+                self.assertEqual(lights["white"]._attr_supported_color_modes, WHITE_ONLY)
+
+    async def test_color_support_is_never_retracted(self) -> None:
+        cloud = FakeCloud([{"iotId": "b", "status": 1}], {"b": dict(RGB_PROPS)})
+        with cloud:
+            hass, entry, coord = await async_setup_coordinator()
+            light = (await async_setup_platform(hass, entry, coord, setup_lights))["b"]
+            # No LightType yet: the readable HSVColor grants colour
+            self.assertEqual(light._attr_supported_color_modes, WHITE_AND_COLOR)
+            self.assertEqual(light.color_mode, ColorMode.HS)
+
+            # The bulb then reports LightType CW (or C): colour stays
+            for light_type in (1, 0):
+                cloud.props["b"] = dict(RGB_PROPS, LightType=light_type)
+                await coord.async_refresh()
+                self.assertEqual(light._attr_supported_color_modes, WHITE_AND_COLOR)
+                self.assertEqual(light.color_mode, ColorMode.HS)
+
+            # Not even a white snapshot that says CW takes it away
+            cloud.props["b"] = dict(WHITE_PROPS, LightType=1)
+            await coord.async_refresh()
+            self.assertEqual(light._attr_supported_color_modes, WHITE_AND_COLOR)
+            self.assertEqual(light.color_mode, ColorMode.COLOR_TEMP)
+
+    async def test_light_type_grant_is_never_retracted(self) -> None:
+        cloud = FakeCloud([{"iotId": "b", "status": 1}], {"b": dict(WHITE_PROPS, LightType=4)})
+        with cloud:
+            hass, entry, coord = await async_setup_coordinator()
+            light = (await async_setup_platform(hass, entry, coord, setup_lights))["b"]
+            self.assertEqual(light._attr_supported_color_modes, WHITE_AND_COLOR)
+
+            for props in (dict(WHITE_PROPS), dict(WHITE_PROPS, LightType=1), dict(WHITE_PROPS, LightType=None)):
+                cloud.props["b"] = props
+                await coord.async_refresh()
+                self.assertEqual(light._attr_supported_color_modes, WHITE_AND_COLOR, props)
+
+    async def test_offline_color_bulb_upgrades_on_light_type(self) -> None:
+        cloud = FakeCloud([{"iotId": "b", "status": 3}], {"b": dict(WHITE_PROPS, LightType=4)})
+        with cloud:
+            hass, entry, coord = await async_setup_coordinator()
+            light = (await async_setup_platform(hass, entry, coord, setup_lights))["b"]
+            self.assertEqual(light._attr_supported_color_modes, WHITE_ONLY)
+
+            cloud.devices[0]["status"] = 1
+            await coord.async_refresh()
+            self.assertEqual(light._attr_supported_color_modes, WHITE_AND_COLOR)
 
 
 class TestNotLights(unittest.IsolatedAsyncioTestCase):

@@ -15,7 +15,7 @@ Control your Aigostar devices directly from Home Assistant — no local flashing
 - **Automatic token refresh** — iotToken is renewed before expiration
 - **Brightness control** (1–100%)
 - **Color temperature** (2700K warm – 6500K cool)
-- **RGB color** (hue/saturation) on color-capable bulbs — detected per device, so white-only bulbs keep a plain brightness/temperature UI
+- **RGB color** (hue/saturation) on color-capable bulbs — detected per device from the bulb's `LightType`, so white-only bulbs keep a plain brightness/temperature UI
 - **Smart fans** — on/off, 3 speeds, presets, swing, auto-off timer and key beep
 - **Smart kettles** — boil on/off, current and target temperature, keep warm
 - **Email verification** support (when the server requires a security code)
@@ -34,9 +34,13 @@ The device type is detected from the properties each device reports (and, until 
 
 > Other Aigostar smart devices using the AigoSmart app may work but have not been tested. If yours is not recognized, open an issue and attach the integration's diagnostics (see [Reporting a device or a problem](#reporting-a-device-or-a-problem)).
 
+Gateways (such as the "Smart Mesh Gw") get no entities: a device whose account data marks it as a gateway is skipped unless it reports the properties of a light, fan or kettle. Earlier versions created a light entity for it. That entity is not deleted automatically: Home Assistant shows it as no longer provided by the integration, and you can delete it from **Settings** → **Devices & services** → **Entities**. Devices behind a mesh gateway (such as Bluetooth mesh downlights) are not supported yet.
+
 ### RGB bulbs
 
-RGBCCT bulbs are driven through the `HSVColor` property. A bulb offers the color wheel once it has reported `HSVColor`, so white-only bulbs never show it. A bulb that has only ever been used in white mode may need one color change from the AigoSmart app before Home Assistant sees it as color-capable.
+RGBCCT bulbs are driven through the `HSVColor` property. A bulb offers the color wheel once it reports a `LightType` (0 C, 1 CW, 2 RGB, 3 RGBC, 4 RGBCW) of RGB, RGBC or RGBCW, even if it has only ever been used in white mode, or once it reports a readable `HSVColor`. Once offered, the color wheel stays. A bulb that reports neither (no `LightType`, and only ever used in white mode) may need one color change from the AigoSmart app before Home Assistant sees it as color-capable.
+
+Every bulb keeps the color temperature control, whatever its `LightType`: no C (single white) or RGB-only bulb has been tested yet.
 
 ### Fans
 
