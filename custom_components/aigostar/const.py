@@ -66,10 +66,16 @@ FAN_SPEEDS = [1, 2, 3]
 FAN_PRESET_MODES = {0: "normal", 1: "natural", 2: "sleep"}
 FAN_TIMER_MAX_HOURS = 24
 
-# Device types, decided per device by devices.classify_device()
-DEVICE_TYPE_LIGHT  = "light"
-DEVICE_TYPE_KETTLE = "kettle"
-DEVICE_TYPE_FAN    = "fan"
+# Device types, decided per device by devices.resolve_device_type()
+DEVICE_TYPE_LIGHT   = "light"
+DEVICE_TYPE_KETTLE  = "kettle"
+DEVICE_TYPE_FAN     = "fan"
+DEVICE_TYPE_GATEWAY = "gateway"  # no platform serves it: a gateway gets no entities
+
+# /uc/listBindingByAccount metadata that marks a gateway. Only nodeType
+# "DEVICE" and isEdgeGateway false have been seen; "GATEWAY" is Alibaba's
+# name for the gateway node type, not yet seen on a real account.
+NODE_TYPE_GATEWAY = "GATEWAY"
 
 # Fallback hints used only while a device has not reported its properties yet
 CATEGORY_FAN       = "fan"

@@ -68,7 +68,9 @@ async def async_setup_entry(
 ) -> None:
     coordinator: AigostarCoordinator = hass.data[DOMAIN][entry.entry_id]
     # Fans and kettles used to get a light entity too: it is removed once
-    # their properties prove what they are.
+    # their properties prove what they are. Gateways used to get one as well;
+    # they are now known from their metadata only, which proves nothing, so
+    # their old light is no longer provided but stays in the registry.
     async_setup_device_entities(
         hass,
         entry,

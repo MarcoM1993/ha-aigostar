@@ -26,6 +26,7 @@ from .alibaba_api import (
 from .const import (
     DEVICE_STATUS_ONLINE,
     DEVICE_TYPE_FAN,
+    DEVICE_TYPE_GATEWAY,
     DEVICE_TYPE_KETTLE,
     DEVICE_TYPE_LIGHT,
     DOMAIN,
@@ -299,7 +300,8 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
                 props,
             )
             if prev is None or prev.device_type != device_type:
-                _LOGGER.debug(
+                _LOGGER.log(
+                    logging.INFO if device_type == DEVICE_TYPE_GATEWAY else logging.DEBUG,
                     "Aigostar [%s] (%s) classified as %s (properties: %s)",
                     iot_id,
                     nick,
