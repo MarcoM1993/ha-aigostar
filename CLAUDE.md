@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Custom Home Assistant integration for Aigostar smart bulbs (TG7100C chipset).
+Custom Home Assistant integration for Aigostar smart bulbs (TG7100C chipset), smart fans and smart kettles.
 These bulbs use **Alibaba Cloud IoT** as their backend (not Tuya cloud, despite the Tuya-OEM chip).
 The integration communicates via the Alibaba Cloud IoT API Gateway using x-ca-signature authentication.
 
@@ -36,7 +36,33 @@ The integration communicates via the Alibaba Cloud IoT API Gateway using x-ca-si
 | LightSwitch | bool | 0/1 | On/off |
 | Brightness | int | 1-100 | Percentage |
 | ColorTemperature | int | 0-100 | 0=warm 2700K, 100=cool 6500K |
-| LightMode | enum | 0/1 | 0=white, 1=color (only white on TG7100C) |
+| LightMode | enum | 0/1 | 0=white, 1=color |
+| HSVColor | struct | Hue 0-360, Saturation 0-100, Value 1-100 | Color, RGBCCT bulbs only (may arrive as a JSON string) |
+
+Fans (`categoryKey` "fan", productKey a1mZFNZz7pq):
+
+| Property | Type | Range | Description |
+|----------|------|-------|-------------|
+| powerstate | bool | 0/1 | On/off |
+| windspeed | enum | 1/2/3 | Speed |
+| mode | enum | 0/1/2 | normal / natural / sleep |
+| angleAutoLROnOff | bool | 0/1 | Left/right swing |
+| appointmentClosingTime | int | 0-24 | Auto-off timer (hours) |
+| buzzerSwitch | bool | 0/1 | Key beep |
+| CuTemperature | int | °C | Motor air, not the room: not exposed |
+
+Kettles:
+
+| Property | Type | Range | Description |
+|----------|------|-------|-------------|
+| HeatingSwitch | bool | 0/1 | Boil |
+| temperature | int | °C | Current water temperature |
+| Target_temperature | int | 40-100 | Target temperature |
+| heatpreservation | bool | 0/1 | Keep warm |
+
+### Device types
+
+`devices.resolve_device_type()` decides each device's type in the coordinator, in this order: what the TSL properties prove (`LightSwitch` → light, which wins so a working light is never lost; `powerstate`+`windspeed` → fan; `HeatingSwitch`+`Target_temperature` → kettle); what the device already was in this session; the type of the fan/water_heater entity it already has in the entity registry (a device offline at restart keeps its type); `categoryKey`/`productName` (productName is localized, so it is only a hint). Anything unrecognized stays a light. Only a type proved by properties is `type_confirmed`, and only then does the light platform remove the stale light registry entry of a device that is not a light.
 
 ## File Structure
 
@@ -47,12 +73,18 @@ custom_components/aigostar/
 ├── brand/           — Integration icons for HA 2026.3+ (icon.png, icon@2x.png)
 ├── config_flow.py   — HA config flow: email/password → optional verification code
 ├── const.py         — Constants: API keys, TSL property names, conversion ranges
-├── coordinator.py   — DataUpdateCoordinator: online status tracking, token refresh, TSL polling
-├── light.py         — LightEntity (CoordinatorEntity): brightness/color_temp control
+├── coordinator.py   — DataUpdateCoordinator: online status tracking, token refresh, TSL polling, device type
+├── devices.py       — Device type classification and defensive parsing of TSL values
+├── entity.py        — AigostarEntity base (online state, post-command grace window, commands) + discovery helper
+├── fan.py           — FanEntity: on/off, speed, presets, swing
+├── light.py         — LightEntity: brightness, color temperature, HS color (per-device capability)
 ├── manifest.json    — HA integration metadata
+├── number.py        — NumberEntity: fan auto-off timer
 ├── services.yaml    — sync_devices service definition
 ├── strings.json     — UI strings (English, canonical)
-└── translations/    — en.json, it.json
+├── switch.py        — SwitchEntity: kettle keep warm, fan key beep
+├── translations/    — en.json, it.json, fr.json
+└── water_heater.py  — WaterHeaterEntity: kettle boil on/off and temperatures
 ```
 
 ## Key Technical Details
@@ -91,6 +123,15 @@ Version bump rules (conventional commits):
 - `feat!:` or `BREAKING CHANGE` → major bump (e.g. 1.2.1 → 2.0.0)
 
 **Important**: When merging to main, ensure the last commit message is NOT `chore(release):` — otherwise the CI will skip the release.
+
+### Unit tests
+
+Tests run without Home Assistant installed: `tests/ha_stubs.py` stubs the HA modules and `tests/fake_cloud.py` fakes the Alibaba account (device list, TSL shadows, a log of set commands).
+
+```bash
+pytest -v                                    # as in CI
+python3 -m unittest discover -s tests -t .  # without pytest
+```
 
 ### Deploy to Home Assistant (dev/test)
 ```bash
