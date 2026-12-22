@@ -27,9 +27,30 @@
     }
   },
   "entity": {
+    "fan": {
+      "aigostar_fan": {
+        "state_attributes": {
+          "preset_mode": {
+            "state": {
+              "normal": "Normale",
+              "natural": "Naturale",
+              "sleep": "Notte"
+            }
+          }
+        }
+      }
+    },
+    "number": {
+      "auto_off_timer": {
+        "name": "Spegnimento automatico"
+      }
+    },
     "switch": {
       "keep_warm": {
         "name": "Mantieni caldo"
+      },
+      "key_beep": {
+        "name": "Suono dei tasti"
       }
     }
   },

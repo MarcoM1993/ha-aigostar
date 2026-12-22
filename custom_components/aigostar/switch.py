@@ -12,8 +12,11 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import (
     COMMAND_SHADOW_GRACE_SECONDS,
+    DEVICE_TYPE_FAN,
     DEVICE_TYPE_KETTLE,
     DOMAIN,
+    FAN_COMMAND_GRACE_SECONDS,
+    PROP_FAN_BUZZER,
     PROP_KETTLE_KEEP_WARM,
 )
 from .coordinator import AigostarCoordinator, AigostarDeviceData
@@ -40,6 +43,16 @@ SWITCHES: dict[str, tuple[AigostarSwitchDescription, ...]] = {
             translation_key="keep_warm",
             prop=PROP_KETTLE_KEEP_WARM,
             icon="mdi:thermometer-plus",
+        ),
+    ),
+    DEVICE_TYPE_FAN: (
+        AigostarSwitchDescription(
+            key="buzzer",
+            translation_key="key_beep",
+            prop=PROP_FAN_BUZZER,
+            icon="mdi:volume-high",
+            entity_category=EntityCategory.CONFIG,
+            grace_seconds=FAN_COMMAND_GRACE_SECONDS,
         ),
     ),
 }
