@@ -44,6 +44,74 @@
     "number": {
       "auto_off_timer": {
         "name": "Auto-off timer"
+      },
+      "cooking_temperature": {
+        "name": "Temperature"
+      },
+      "cooking_time": {
+        "name": "Cook time"
+      },
+      "flip_reminder": {
+        "name": "Flip reminder"
+      },
+      "delay_start": {
+        "name": "Delay start"
+      }
+    },
+    "select": {
+      "program": {
+        "name": "Program",
+        "state": {
+          "default": "Default",
+          "cake": "Cake",
+          "fries": "Fries",
+          "shrimp": "Shrimp",
+          "chicken_leg": "Chicken leg",
+          "steak": "Steak",
+          "pork_chop": "Pork chop",
+          "fish": "Fish",
+          "keep_warm": "Keep warm",
+          "preheat": "Preheat",
+          "diy": "DIY"
+        }
+      }
+    },
+    "sensor": {
+      "fryer_status": {
+        "name": "Status",
+        "state": {
+          "standby": "Standby",
+          "setting": "Setting up",
+          "running": "Cooking"
+        }
+      },
+      "fryer_error": {
+        "name": "Error",
+        "state": {
+          "ok": "OK",
+          "ntc_open": "Temperature probe open circuit",
+          "ntc_short": "Temperature probe short circuit",
+          "other": "Other error"
+        },
+        "state_attributes": {
+          "code": {
+            "name": "Error code"
+          }
+        }
+      },
+      "flip_food": {
+        "name": "Flip food",
+        "state": {
+          "idle": "Not needed",
+          "flip": "Flip now"
+        }
+      },
+      "lid": {
+        "name": "Lid",
+        "state": {
+          "closed": "Closed",
+          "open": "Open"
+        }
       }
     },
     "switch": {
@@ -52,6 +120,9 @@
       },
       "key_beep": {
         "name": "Key beep"
+      },
+      "cooking": {
+        "name": "Cooking"
       }
     }
   },

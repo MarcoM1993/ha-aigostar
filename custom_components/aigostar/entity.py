@@ -15,6 +15,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import (
     COMMAND_SHADOW_GRACE_SECONDS,
+    DEVICE_TYPE_AIR_FRYER,
     DEVICE_TYPE_FAN,
     DEVICE_TYPE_KETTLE,
     DOMAIN,
@@ -25,6 +26,7 @@ from .devices import device_name
 _LOGGER = logging.getLogger(__name__)
 
 DEFAULT_MODELS = {
+    DEVICE_TYPE_AIR_FRYER: "Smart Air Fryer",
     DEVICE_TYPE_FAN: "Smart Fan",
     DEVICE_TYPE_KETTLE: "Smart Kettle",
 }

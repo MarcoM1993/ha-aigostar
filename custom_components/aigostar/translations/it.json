@@ -44,6 +44,74 @@
     "number": {
       "auto_off_timer": {
         "name": "Spegnimento automatico"
+      },
+      "cooking_temperature": {
+        "name": "Temperatura"
+      },
+      "cooking_time": {
+        "name": "Tempo di cottura"
+      },
+      "flip_reminder": {
+        "name": "Promemoria per girare"
+      },
+      "delay_start": {
+        "name": "Avvio ritardato"
+      }
+    },
+    "select": {
+      "program": {
+        "name": "Programma",
+        "state": {
+          "default": "Predefinito",
+          "cake": "Torta",
+          "fries": "Patatine",
+          "shrimp": "Gamberi",
+          "chicken_leg": "Cosce di pollo",
+          "steak": "Bistecca",
+          "pork_chop": "Braciola di maiale",
+          "fish": "Pesce",
+          "keep_warm": "Mantieni caldo",
+          "preheat": "Preriscaldamento",
+          "diy": "Personalizzato"
+        }
+      }
+    },
+    "sensor": {
+      "fryer_status": {
+        "name": "Stato",
+        "state": {
+          "standby": "Standby",
+          "setting": "Impostazione",
+          "running": "In cottura"
+        }
+      },
+      "fryer_error": {
+        "name": "Errore",
+        "state": {
+          "ok": "OK",
+          "ntc_open": "Sonda di temperatura interrotta",
+          "ntc_short": "Sonda di temperatura in corto circuito",
+          "other": "Altro errore"
+        },
+        "state_attributes": {
+          "code": {
+            "name": "Codice errore"
+          }
+        }
+      },
+      "flip_food": {
+        "name": "Girare il cibo",
+        "state": {
+          "idle": "Non necessario",
+          "flip": "Gira ora"
+        }
+      },
+      "lid": {
+        "name": "Coperchio",
+        "state": {
+          "closed": "Chiuso",
+          "open": "Aperto"
+        }
       }
     },
     "switch": {
@@ -52,6 +120,9 @@
       },
       "key_beep": {
         "name": "Suono dei tasti"
+      },
+      "cooking": {
+        "name": "Cottura"
       }
     }
   },

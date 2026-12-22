@@ -6,7 +6,9 @@ import math
 from typing import Any
 
 from .const import (
+    CATEGORY_AIR_FRYER,
     CATEGORY_FAN,
+    DEVICE_TYPE_AIR_FRYER,
     DEVICE_TYPE_FAN,
     DEVICE_TYPE_GATEWAY,
     DEVICE_TYPE_KETTLE,
@@ -15,15 +17,24 @@ from .const import (
     NODE_TYPE_GATEWAY,
     PROP_FAN_POWER,
     PROP_FAN_SPEED,
+    PROP_FRYER_POWER,
+    PROP_FRYER_PROGRAM,
+    PROP_FRYER_TEMP,
+    PROP_FRYER_TIME,
     PROP_KETTLE_HEATING,
     PROP_KETTLE_TARGET,
     PROP_SWITCH,
 )
 
 # Property sets that identify a device type. A bulb reports LightSwitch; the
-# fan and the kettle TSLs have no LightSwitch.
+# fan, kettle and air fryer TSLs have no LightSwitch. The air fryer's
+# properties are single letters, so it takes four of them together: power,
+# program, temperature and cook time.
 FAN_SIGNATURE = frozenset({PROP_FAN_POWER, PROP_FAN_SPEED})
 KETTLE_SIGNATURE = frozenset({PROP_KETTLE_HEATING, PROP_KETTLE_TARGET})
+AIR_FRYER_SIGNATURE = frozenset(
+    {PROP_FRYER_POWER, PROP_FRYER_PROGRAM, PROP_FRYER_TEMP, PROP_FRYER_TIME}
+)
 
 
 def device_type_from_properties(properties: dict[str, Any]) -> str | None:
@@ -38,6 +49,8 @@ def device_type_from_properties(properties: dict[str, Any]) -> str | None:
         return DEVICE_TYPE_FAN
     if KETTLE_SIGNATURE <= keys:
         return DEVICE_TYPE_KETTLE
+    if AIR_FRYER_SIGNATURE <= keys:
+        return DEVICE_TYPE_AIR_FRYER
     return None
 
 
@@ -52,6 +65,8 @@ def device_type_from_metadata(raw_device: dict[str, Any]) -> str:
     product = str(raw_device.get("productName") or "").strip().lower()
     if category == CATEGORY_FAN:
         return DEVICE_TYPE_FAN
+    if category == CATEGORY_AIR_FRYER:
+        return DEVICE_TYPE_AIR_FRYER
     if "kettle" in category or any(hint in product for hint in KETTLE_NAME_HINTS):
         return DEVICE_TYPE_KETTLE
     return DEVICE_TYPE_LIGHT
@@ -77,10 +92,10 @@ def resolve_device_type(
 
     In order: what the properties prove; what this device already was in this
     session (a poll without properties must not change it); gateway metadata;
-    the type of the entity it already has in the entity registry (a fan or
-    kettle offline at a restart stays one); the account metadata. Only a type
-    proved by properties is "confirmed", and only a confirmed type may delete
-    another entity.
+    the type of the entity it already has in the entity registry (a fan,
+    kettle or air fryer offline at a restart stays one); the account metadata.
+    Only a type proved by properties is "confirmed", and only a confirmed type
+    may delete another entity.
 
     A gateway gets no entities unless its properties prove a type. Its check
     comes before the registry because earlier versions registered a light for

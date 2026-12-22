@@ -66,11 +66,58 @@ FAN_SPEEDS = [1, 2, 3]
 FAN_PRESET_MODES = {0: "normal", 1: "natural", 2: "sleep"}
 FAN_TIMER_MAX_HOURS = 24
 
+# TSL properties for Aigostar air fryers (productKey a1MqVKrp9JA, categoryKey
+# "Airfryer"), as reported in issue #25. Not tested on hardware here.
+PROP_FRYER_POWER      = "K"  # enum  0=standby 1=setting 2=running
+PROP_FRYER_PROGRAM    = "M"  # enum  1-11, see FRYER_PROGRAMS
+PROP_FRYER_TEMP       = "W"  # int   80-200 °C, step 10
+PROP_FRYER_TIME       = "T"  # int   1-60 min cook time
+PROP_FRYER_FLIP_TIMER = "F"  # int   0-30 min flip reminder
+PROP_FRYER_DELAY      = "Y"  # int   0-960 min delay start
+PROP_FRYER_ERROR      = "E"  # enum  0=ok 225=NTC open 226=NTC short (read-only)
+PROP_FRYER_FLIP_ALERT = "Z"  # bool  flip the food now (read-only)
+PROP_FRYER_LID        = "G"  # bool  lid open alert
+# K values: the cooking switch sends RUNNING to start and STANDBY to stop, and
+# shows on only while the fryer reports RUNNING (SETTING shows as off)
+FRYER_POWER_STANDBY = 0
+FRYER_POWER_SETTING = 1
+FRYER_POWER_RUNNING = 2
+FRYER_STATES = {
+    FRYER_POWER_STANDBY: "standby",
+    FRYER_POWER_SETTING: "setting",
+    FRYER_POWER_RUNNING: "running",
+}
+FRYER_PROGRAMS = {
+    1: "default",
+    2: "cake",
+    3: "fries",
+    4: "shrimp",
+    5: "chicken_leg",
+    6: "steak",
+    7: "pork_chop",
+    8: "fish",
+    9: "keep_warm",
+    10: "preheat",
+    11: "diy",
+}
+FRYER_ERRORS = {0: "ok", 225: "ntc_open", 226: "ntc_short"}
+FRYER_ERROR_OTHER = "other"  # any other error code, shown with the raw code
+FRYER_MIN_TEMP = 80
+FRYER_MAX_TEMP = 200
+FRYER_TEMP_STEP = 10
+FRYER_MIN_TIME = 1
+FRYER_MAX_TIME = 60
+FRYER_MAX_FLIP_TIMER = 30
+FRYER_MAX_DELAY = 960
+# unique_id suffix of the cooking switch, the air fryer's main entity
+FRYER_COOKING_SUFFIX = "cooking"
+
 # Device types, decided per device by devices.resolve_device_type()
-DEVICE_TYPE_LIGHT   = "light"
-DEVICE_TYPE_KETTLE  = "kettle"
-DEVICE_TYPE_FAN     = "fan"
-DEVICE_TYPE_GATEWAY = "gateway"  # no platform serves it: a gateway gets no entities
+DEVICE_TYPE_LIGHT     = "light"
+DEVICE_TYPE_KETTLE    = "kettle"
+DEVICE_TYPE_FAN       = "fan"
+DEVICE_TYPE_AIR_FRYER = "air_fryer"
+DEVICE_TYPE_GATEWAY   = "gateway"  # no platform serves it: a gateway gets no entities
 
 # /uc/listBindingByAccount metadata that marks a gateway. Only nodeType
 # "DEVICE" and isEdgeGateway false have been seen; "GATEWAY" is Alibaba's
@@ -79,6 +126,7 @@ NODE_TYPE_GATEWAY = "GATEWAY"
 
 # Fallback hints used only while a device has not reported its properties yet
 CATEGORY_FAN       = "fan"
+CATEGORY_AIR_FRYER = "airfryer"
 KETTLE_NAME_HINTS  = ("kettle", "bouilloire")
 
 # Kelvin <-> Aigostar percentage conversion
