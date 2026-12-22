@@ -5,9 +5,9 @@ import logging
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 
-from .alibaba_api import NeedSecurityCodeError, full_login_sync
+from .alibaba_api import AigostarAuthError, NeedSecurityCodeError, full_login_sync
 from .const import APP_KEY, APP_SECRET, CONF_EMAIL, CONF_PASSWORD, DOMAIN
 from .coordinator import AigostarCoordinator
 
@@ -30,15 +30,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             APP_KEY,
             APP_SECRET,
         )
-    except NeedSecurityCodeError as exc:
-        _LOGGER.error(
-            "Aigostar login requires email security verification for %s: %s",
-            email,
-            exc,
-        )
-        return False
+    except (NeedSecurityCodeError, AigostarAuthError) as exc:
+        raise ConfigEntryAuthFailed(
+            f"Aigostar authentication failed for {email}: {exc}"
+        ) from exc
     except Exception as exc:
-        raise ConfigEntryNotReady(f"Failed to authenticate with Aigostar cloud: {exc}") from exc
+        raise ConfigEntryNotReady(
+            f"Failed to connect to Aigostar cloud: {exc}"
+        ) from exc
 
     coordinator = AigostarCoordinator(
         hass,
@@ -63,11 +62,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     hass.data[DOMAIN][entry.entry_id] = coordinator
 
     async def _handle_sync_service(call: ServiceCall) -> None:
-        for eid in list(hass.data.get(DOMAIN, {})):
-            cfg_entry = hass.config_entries.async_get_entry(eid)
-            if cfg_entry:
-                _LOGGER.info("Aigostar sync_devices: reloading integration %s", cfg_entry.title)
-                await hass.config_entries.async_reload(eid)
+        for eid, coord in list(hass.data.get(DOMAIN, {}).items()):
+            _LOGGER.info("Aigostar sync_devices: refreshing devices for entry %s", eid)
+            await coord.async_refresh()
 
     if not hass.services.has_service(DOMAIN, SERVICE_SYNC):
         hass.services.async_register(DOMAIN, SERVICE_SYNC, _handle_sync_service)

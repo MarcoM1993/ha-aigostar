@@ -38,6 +38,7 @@ T = TypeVar("T")
 AUTH_ERROR_CODES = {IOT_ERR_UNAUTHORIZED, IOT_ERR_REQUEST_REQUIRED}
 MAX_CONCURRENT_PROPERTY_POLLS = 4
 TOKEN_REFRESH_MARGIN_SECONDS = 1800
+TOKEN_REFRESH_FAILURE_COOLDOWN_SECONDS = 180.0
 
 
 @dataclass
@@ -86,10 +87,19 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
         self._token_expire: int = int(session.get("iotTokenExpire", 7200))
         self._token_created: float = time.time()
         self._token_lock = asyncio.Lock()
+        self._last_refresh_failure_mono: float | None = None
+        self._last_refresh_error: Exception | None = None
 
     # ------------------------------------------------------------------
     # Token lifecycle
     # ------------------------------------------------------------------
+
+    def _in_refresh_cooldown(self) -> bool:
+        return (
+            self._last_refresh_failure_mono is not None
+            and (time.monotonic() - self._last_refresh_failure_mono)
+            < TOKEN_REFRESH_FAILURE_COOLDOWN_SECONDS
+        )
 
     def _apply_session(self, session: dict[str, Any], *, keep_refresh_fallback: bool) -> str:
         new_token = session["iotToken"]
@@ -100,45 +110,56 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
         self._identity_id = session.get("identityId", fallback_identity)
         self._token_expire = int(session.get("iotTokenExpire", 7200))
         self._token_created = time.time()
+        self._last_refresh_failure_mono = None
+        self._last_refresh_error = None
         return new_token
 
     async def _async_refresh_token_locked(self) -> str:
         """Refresh iotToken or fall back to full login (must hold _token_lock)."""
         try:
             if self._refresh_token and self._identity_id:
-                new_session = await self.hass.async_add_executor_job(
-                    refresh_iot_token_sync,
-                    self._refresh_token,
-                    self._identity_id,
-                    self._app_key,
-                    self._app_secret,
-                )
-                token = self._apply_session(new_session, keep_refresh_fallback=True)
-                _LOGGER.info("Aigostar: iotToken refreshed successfully")
-                return token
-        except Exception as exc:
-            _LOGGER.warning(
-                "Aigostar: token refresh failed, retrying with full login: %s",
-                exc,
-            )
+                try:
+                    new_session = await self.hass.async_add_executor_job(
+                        refresh_iot_token_sync,
+                        self._refresh_token,
+                        self._identity_id,
+                        self._app_key,
+                        self._app_secret,
+                    )
+                    token = self._apply_session(new_session, keep_refresh_fallback=True)
+                    _LOGGER.info("Aigostar: iotToken refreshed successfully")
+                    return token
+                except Exception as exc:
+                    _LOGGER.warning(
+                        "Aigostar: token refresh failed, retrying with full login: %s",
+                        exc,
+                    )
 
-        new_session = await self.hass.async_add_executor_job(
-            full_login_sync,
-            self._email,
-            self._password,
-            self._app_key,
-            self._app_secret,
-        )
-        token = self._apply_session(new_session, keep_refresh_fallback=False)
-        _LOGGER.info("Aigostar: iotToken obtained via re-login")
-        return token
+            new_session = await self.hass.async_add_executor_job(
+                full_login_sync,
+                self._email,
+                self._password,
+                self._app_key,
+                self._app_secret,
+            )
+            token = self._apply_session(new_session, keep_refresh_fallback=False)
+            _LOGGER.info("Aigostar: iotToken obtained via re-login")
+            return token
+        except Exception as exc:
+            self._last_refresh_failure_mono = time.monotonic()
+            self._last_refresh_error = exc
+            raise
 
     async def _async_ensure_valid_token(self) -> None:
-        """Proactively renew iotToken before expiration."""
+        """Proactively renew iotToken before expiration, respecting failure cooldown."""
         if time.time() - self._token_created < self._token_expire - TOKEN_REFRESH_MARGIN_SECONDS:
+            return
+        if self._in_refresh_cooldown():
             return
         async with self._token_lock:
             if time.time() - self._token_created < self._token_expire - TOKEN_REFRESH_MARGIN_SECONDS:
+                return
+            if self._in_refresh_cooldown():
                 return
             try:
                 await self._async_refresh_token_locked()
@@ -150,6 +171,10 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
         async with self._token_lock:
             if self._iot_token != failed_token:
                 return self._iot_token
+            if self._in_refresh_cooldown():
+                if self._last_refresh_error is not None:
+                    raise self._last_refresh_error
+                raise RuntimeError("Token refresh skipped during failure cooldown")
             return await self._async_refresh_token_locked()
 
     async def _async_call_with_auth_retry(

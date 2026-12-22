@@ -103,8 +103,8 @@ class AigostarLight(CoordinatorEntity[AigostarCoordinator], LightEntity):
         self._brightness: int = 255
         self._color_temp_k: int = 4000
         self._online: bool = dev_data.online
-        self._last_command_mono: float = -1000.0
-        self._last_offline_mono: float = -1000.0
+        self._last_command_mono: float | None = None
+        self._last_offline_mono: float | None = None
 
         if dev_data.online and dev_data.properties:
             self._apply_props(dev_data.properties)
@@ -175,7 +175,10 @@ class AigostarLight(CoordinatorEntity[AigostarCoordinator], LightEntity):
             return
 
         # Ignore an overlapping poll that started before a command detected offline state
-        if self._last_offline_mono > dev_data.poll_started_mono:
+        if (
+            self._last_offline_mono is not None
+            and self._last_offline_mono > dev_data.poll_started_mono
+        ):
             self._online = False
             self.async_write_ha_state()
             return
@@ -184,7 +187,11 @@ class AigostarLight(CoordinatorEntity[AigostarCoordinator], LightEntity):
 
         # Only apply cloud shadow when online and after recent command shadow propagation
         if dev_data.online and dev_data.properties:
-            if dev_data.poll_started_mono >= self._last_command_mono + COMMAND_SHADOW_GRACE_SECONDS:
+            if (
+                self._last_command_mono is None
+                or dev_data.poll_started_mono
+                >= self._last_command_mono + COMMAND_SHADOW_GRACE_SECONDS
+            ):
                 self._apply_props(dev_data.properties)
 
         self.async_write_ha_state()
@@ -219,7 +226,7 @@ class AigostarLight(CoordinatorEntity[AigostarCoordinator], LightEntity):
             return
 
         self._last_command_mono = time.monotonic()
-        self._last_offline_mono = -1000.0
+        self._last_offline_mono = None
         self._is_on = True
         if new_brightness is not None:
             self._brightness = new_brightness
@@ -238,7 +245,7 @@ class AigostarLight(CoordinatorEntity[AigostarCoordinator], LightEntity):
             return
 
         self._last_command_mono = time.monotonic()
-        self._last_offline_mono = -1000.0
+        self._last_offline_mono = None
         self._is_on = False
         self._online = True
         self.async_write_ha_state()

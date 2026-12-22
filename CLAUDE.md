@@ -59,7 +59,7 @@ custom_components/aigostar/
 
 - **Online/offline detection**: `/thing/properties/get` returns Alibaba Cloud's cached TSL shadow even when a bulb has no mains power. `AigostarCoordinator` polls `/uc/listBindingByAccount` every 30s to check real `status == 1` (online) and only queries `/thing/properties/get` for online bulbs; unpowered bulbs stay `unavailable` and `code=9201` (`device offline`) marks them unavailable immediately.
 - **Token refresh**: iotToken expires (default 7200s). Refreshed automatically before expiry (30m margin) or reactively on 401/20050 via `refreshToken` with full re-login fallback.
-- **Device sync**: New devices auto-detected every 30s by the coordinator. Manual reload via `aigostar.sync_devices` service.
+- **Device sync**: New devices auto-detected every 30s by the coordinator. Immediate refresh via `aigostar.sync_devices` service.
 - **Polling interval**: 30 seconds (`SCAN_INTERVAL_SECONDS` in const.py).
 - **EU region**: All endpoints use eu-central-1. Region is resolved dynamically via the region API.
 - **OA login quirk**: `oauthPlateform` must be integer `23`, not string. Field name is intentionally misspelled (matches the API).
