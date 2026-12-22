@@ -1,0 +1,97 @@
+"""A fake Alibaba Cloud IoT account for platform tests."""
+from __future__ import annotations
+
+from contextlib import ExitStack
+from typing import Any
+from unittest.mock import patch
+
+from tests.ha_stubs import install_ha_stubs
+
+install_ha_stubs()
+
+from homeassistant.config_entries import ConfigEntry  # noqa: E402
+from homeassistant.core import HomeAssistant  # noqa: E402
+
+from custom_components.aigostar.const import DOMAIN  # noqa: E402
+from custom_components.aigostar.coordinator import AigostarCoordinator  # noqa: E402
+
+COORDINATOR = "custom_components.aigostar.coordinator"
+
+
+class FakeCloud:
+    """Devices and TSL shadows of one AigoSmart account, plus a log of commands."""
+
+    def __init__(self, devices: list[dict[str, Any]], props: dict[str, dict[str, Any]]):
+        self.devices = devices
+        self.props = props
+        self.set_calls: list[tuple[str, dict[str, Any]]] = []
+        self.set_errors: dict[str, Exception] = {}
+        self._stack: ExitStack | None = None
+
+    def _list_devices(self, app_key, app_secret, iot_token):
+        return [dict(dev) for dev in self.devices]
+
+    def _get_props(self, iot_id, app_key, app_secret, iot_token):
+        return dict(self.props.get(iot_id, {}))
+
+    def _set_props(self, iot_id, items, app_key, app_secret, iot_token):
+        if iot_id in self.set_errors:
+            raise self.set_errors[iot_id]
+        self.set_calls.append((iot_id, dict(items)))
+
+    def __enter__(self) -> FakeCloud:
+        self._stack = ExitStack()
+        self._stack.enter_context(
+            patch(f"{COORDINATOR}.list_devices_sync", side_effect=self._list_devices)
+        )
+        self._stack.enter_context(
+            patch(f"{COORDINATOR}.get_device_properties_sync", side_effect=self._get_props)
+        )
+        self._stack.enter_context(
+            patch(f"{COORDINATOR}.set_device_properties_sync", side_effect=self._set_props)
+        )
+        return self
+
+    def __exit__(self, *exc_info) -> None:
+        assert self._stack is not None
+        self._stack.close()
+
+
+async def async_setup_coordinator(
+    hass: HomeAssistant | None = None,
+) -> tuple[HomeAssistant, ConfigEntry, AigostarCoordinator]:
+    """Create a coordinator for the fake account and run its first refresh."""
+    hass = hass or HomeAssistant()
+    entry = ConfigEntry(entry_id="test_entry")
+    coordinator = AigostarCoordinator(
+        hass,
+        entry,
+        email="u@example.com",
+        password="pw",
+        app_key="k",
+        app_secret="s",
+        session={"iotToken": "tok", "refreshToken": "r", "identityId": "i"},
+    )
+    await coordinator.async_config_entry_first_refresh()
+    hass.data[DOMAIN] = {entry.entry_id: coordinator}
+    return hass, entry, coordinator
+
+
+async def async_setup_platform(hass, entry, coordinator, setup_entry) -> dict[str, Any]:
+    """Run a platform's async_setup_entry and return its entities by unique_id."""
+    added: list[Any] = []
+
+    def add_entities(entities):
+        for entity in entities:
+            coordinator.async_add_listener(entity._handle_coordinator_update)
+            added.append(entity)
+
+    await setup_entry(hass, entry, add_entities)
+
+    class _ById(dict):
+        def refresh(self):
+            self.clear()
+            self.update({e._attr_unique_id: e for e in added})
+            return self
+
+    return _ById().refresh()

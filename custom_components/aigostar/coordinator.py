@@ -1,4 +1,4 @@
-"""DataUpdateCoordinator for Aigostar smart lights."""
+"""DataUpdateCoordinator for Aigostar smart devices."""
 from __future__ import annotations
 
 import asyncio
@@ -12,6 +12,7 @@ from typing import Any, TypeVar
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .alibaba_api import (
@@ -24,12 +25,16 @@ from .alibaba_api import (
 )
 from .const import (
     DEVICE_STATUS_ONLINE,
+    DEVICE_TYPE_FAN,
+    DEVICE_TYPE_KETTLE,
+    DEVICE_TYPE_LIGHT,
     DOMAIN,
     IOT_ERR_DEVICE_OFFLINE,
     IOT_ERR_REQUEST_REQUIRED,
     IOT_ERR_UNAUTHORIZED,
     SCAN_INTERVAL_SECONDS,
 )
+from .devices import resolve_device_type
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -50,6 +55,8 @@ class AigostarDeviceData:
     online: bool
     properties: dict[str, Any] = field(default_factory=dict)
     poll_started_mono: float = 0.0
+    device_type: str = DEVICE_TYPE_LIGHT
+    type_confirmed: bool = False  # True once the TSL properties proved the type
 
 
 class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
@@ -285,15 +292,47 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
                     "online" if is_online else "offline",
                 )
 
+            device_type, type_confirmed = resolve_device_type(
+                (prev.device_type, prev.type_confirmed) if prev else None,
+                self._registered_device_type(iot_id) if prev is None else None,
+                dev,
+                props,
+            )
+            if prev is None or prev.device_type != device_type:
+                _LOGGER.debug(
+                    "Aigostar [%s] (%s) classified as %s (properties: %s)",
+                    iot_id,
+                    nick,
+                    device_type,
+                    sorted(props),
+                )
+
             new_data[iot_id] = AigostarDeviceData(
                 iot_id=iot_id,
                 raw_device=dev,
                 online=is_online,
                 properties=props,
                 poll_started_mono=poll_started,
+                device_type=device_type,
+                type_confirmed=type_confirmed,
             )
 
         return new_data
+
+    def _registered_device_type(self, iot_id: str) -> str | None:
+        """Type of the main entity this device already has, if not a light.
+
+        Lets a fan or kettle that is offline when Home Assistant starts keep its
+        entities instead of being guessed from metadata again.
+        """
+        registry = er.async_get(self.hass)
+        for domain, device_type in (
+            ("fan", DEVICE_TYPE_FAN),
+            ("water_heater", DEVICE_TYPE_KETTLE),
+        ):
+            if registry.async_get_entity_id(domain, DOMAIN, iot_id) is not None:
+                return device_type
+        return None
 
     # ------------------------------------------------------------------
     # Commands
