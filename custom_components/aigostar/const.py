@@ -32,3 +32,12 @@ AIGO_BRIGHT_MIN = 1
 AIGO_BRIGHT_MAX = 100
 
 SCAN_INTERVAL_SECONDS = 30
+
+# Grace period after a successful set command before trusting cloud shadow reads
+COMMAND_SHADOW_GRACE_SECONDS = 4.0
+
+# Alibaba Cloud IoT device status & error codes
+DEVICE_STATUS_ONLINE     = 1
+IOT_ERR_UNAUTHORIZED     = 401
+IOT_ERR_DEVICE_OFFLINE   = 9201
+IOT_ERR_REQUEST_REQUIRED = 20050

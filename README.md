@@ -10,7 +10,7 @@ Control your Aigostar lights directly from Home Assistant — no local flashing 
 ## Features
 
 - **Automatic device discovery** — all bulbs linked to your AigoSmart account are added automatically
-- **Periodic device sync** — new bulbs added via the AigoSmart app are detected every 5 minutes
+- **Periodic device sync** — new bulbs added via the AigoSmart app are detected every 30 seconds
 - **Manual sync service** — `aigostar.sync_devices` to force device re-discovery
 - **Automatic token refresh** — iotToken is renewed before expiration
 - **Brightness control** (1–100%)
@@ -91,7 +91,7 @@ Device control is performed via the same API gateway used by the AigoSmart app.
 - Check that the bulb works in the AigoSmart app first
 
 ### New bulbs not appearing
-- Wait up to 5 minutes for auto-sync, or call `aigostar.sync_devices`
+- Wait up to 30 seconds for auto-sync, or call `aigostar.sync_devices`
 - You can also reload the integration: **Settings** → **Integrations** → **Aigostar** → **⋮** → **Reload**
 
 ## Support This Project

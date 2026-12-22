@@ -199,6 +199,11 @@ class NeedSecurityCodeError(Exception):
     pass
 
 
+class AigostarAuthError(ValueError):
+    """Raised when Aigostar User Center rejects account credentials."""
+    pass
+
+
 def _uc_login_sync(email: str, password: str, security_code: str = "") -> dict:
     """POST v1.0/connect/token -> {access_token, refresh_token, user_id}."""
     encrypted_pw = encrypt_password(password)
@@ -235,6 +240,8 @@ def _uc_login_sync(email: str, password: str, security_code: str = "") -> dict:
             result = json.loads(resp.read())
     except urllib.error.HTTPError as exc:
         raw = exc.read()
+        if exc.code >= 500:
+            raise ValueError(f"Login server error: HTTP {exc.code}: {raw[:300]}") from exc
         try:
             err = json.loads(raw)
         except Exception:
@@ -243,10 +250,10 @@ def _uc_login_sync(email: str, password: str, security_code: str = "") -> dict:
         if uc_code == "UC/NEED_SECURITY_CODE":
             raise NeedSecurityCodeError(err.get("message", "Security code required"))
         msg = err.get("error_description", err.get("message", err.get("error", str(raw[:300]))))
-        raise ValueError(f"Login failed: {msg}") from exc
+        raise AigostarAuthError(f"Login failed: {msg}") from exc
 
     if "access_token" not in result:
-        raise ValueError(f"Login failed: no access_token in response: {result}")
+        raise AigostarAuthError(f"Login failed: no access_token in response: {result}")
     return result
 
 
@@ -369,8 +376,21 @@ def _call_sync(
 
     code = result.get("code", -1)
     if code != 200:
-        raise ValueError(f"Alibaba IoT error code={code}: {result}")
+        try:
+            code_int = int(code)
+        except (TypeError, ValueError):
+            code_int = -1
+        raise AlibabaIoTError(code_int, result)
     return result
+
+
+class AlibabaIoTError(ValueError):
+    """Error returned by the Alibaba Cloud IoT API Gateway."""
+
+    def __init__(self, code: int, result: dict[str, Any]) -> None:
+        self.code = code
+        self.result = result
+        super().__init__(f"Alibaba IoT error code={code}: {result}")
 
 
 # =====================================================================
@@ -386,7 +406,7 @@ def _resolve_oa_host_sync(auth_code: str, app_key: str, app_secret: str) -> str:
             app_key, app_secret, iot_token=None, api_ver="1.0.2",
             base_url=REGION_API_HOST,
         )
-        oa_host = result.get("data", {}).get("oaApiGatewayEndpoint", "")
+        oa_host = (result.get("data") or {}).get("oaApiGatewayEndpoint", "")
         if oa_host:
             _LOGGER.info("Region discovery: OA host = %s", oa_host)
             return oa_host
@@ -460,8 +480,8 @@ def _oa_login_sync(
         raise ValueError(f"OA login failed: HTTP {exc.code}: {raw[:300]}") from exc
 
     # Extract sid from nested response
-    data = result.get("data", {})
-    login_data = data.get("data", {}).get("loginSuccessResult", {})
+    data = result.get("data") or {}
+    login_data = (data.get("data") or {}).get("loginSuccessResult") or {}
     sid = login_data.get("sid", "")
     if not sid:
         code = data.get("code", "?")
@@ -482,7 +502,7 @@ def _create_session_sync(sid: str, app_key: str, app_secret: str) -> dict:
         {"request": {"authCode": sid, "appKey": app_key, "accountType": "OA_SESSION"}},
         app_key, app_secret, iot_token=None, api_ver="1.0.4",
     )
-    data = result.get("data", {})
+    data = result.get("data") or {}
     if not data or "iotToken" not in data:
         raise ValueError(f"createSession failed: no iotToken in response: {result}")
     return data
@@ -535,7 +555,7 @@ def refresh_iot_token_sync(
         {"refreshToken": refresh_token, "identityId": identity_id},
         app_key, app_secret, iot_token=None, api_ver="1.0.4",
     )
-    data = result.get("data", {})
+    data = result.get("data") or {}
     if "iotToken" not in data:
         raise ValueError(f"Token refresh failed: no iotToken in response: {result}")
     _LOGGER.info("Aigostar iotToken refreshed (expires in %ss)", data.get("iotTokenExpire", "?"))
@@ -553,29 +573,31 @@ def list_devices_sync(app_key: str, app_secret: str, iot_token: str) -> list[dic
         {"pageNo": 1, "pageSize": 100},
         app_key, app_secret, iot_token, api_ver="1.0.8",
     )
-    return result.get("data", {}).get("data", [])
+    data = result.get("data") or {}
+    devices = data.get("data") if isinstance(data, dict) else None
+    return devices if isinstance(devices, list) else []
 
 
-class AlibabaIoTClient:
-    """Synchronous client for a single Alibaba Cloud IoT device."""
+def get_device_properties_sync(
+    iot_id: str, app_key: str, app_secret: str, iot_token: str,
+) -> dict[str, Any]:
+    """Fetch cached TSL properties for a single device."""
+    result = _call_sync(
+        PATH_GET, {"iotId": iot_id},
+        app_key, app_secret, iot_token,
+    )
+    data = result.get("data") or {}
+    if not isinstance(data, dict):
+        return {}
+    return {k: v["value"] for k, v in data.items() if isinstance(v, dict) and "value" in v}
 
-    def __init__(self, iot_id: str, iot_token: str, app_key: str, app_secret: str) -> None:
-        self.iot_id = iot_id
-        self.iot_token = iot_token
-        self.app_key = app_key
-        self.app_secret = app_secret
 
-    def get_properties_sync(self) -> dict:
-        result = _call_sync(
-            PATH_GET, {"iotId": self.iot_id},
-            self.app_key, self.app_secret, self.iot_token,
-        )
-        data = result.get("data", {})
-        return {k: v["value"] for k, v in data.items() if isinstance(v, dict) and "value" in v}
-
-    def set_properties_sync(self, items: dict) -> None:
-        _call_sync(
-            PATH_SET, {"iotId": self.iot_id, "items": items},
-            self.app_key, self.app_secret, self.iot_token,
-        )
-        _LOGGER.debug("SET OK [%s]: %s", self.iot_id, items)
+def set_device_properties_sync(
+    iot_id: str, items: dict[str, Any], app_key: str, app_secret: str, iot_token: str,
+) -> None:
+    """Send TSL property updates to a physical device."""
+    _call_sync(
+        PATH_SET, {"iotId": iot_id, "items": items},
+        app_key, app_secret, iot_token,
+    )
+    _LOGGER.debug("SET OK [%s]: %s", iot_id, items)

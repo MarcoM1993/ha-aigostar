@@ -42,12 +42,13 @@ The integration communicates via the Alibaba Cloud IoT API Gateway using x-ca-si
 
 ```
 custom_components/aigostar/
-├── __init__.py      — Entry setup, token refresh, device sync, service registration
+├── __init__.py      — Entry setup, coordinator initialization, service registration
 ├── alibaba_api.py   — Full API client: login flow, device list, property get/set
 ├── brand/           — Integration icons for HA 2026.3+ (icon.png, icon@2x.png)
 ├── config_flow.py   — HA config flow: email/password → optional verification code
 ├── const.py         — Constants: API keys, TSL property names, conversion ranges
-├── light.py         — LightEntity: polling, brightness/color_temp control
+├── coordinator.py   — DataUpdateCoordinator: online status tracking, token refresh, TSL polling
+├── light.py         — LightEntity (CoordinatorEntity): brightness/color_temp control
 ├── manifest.json    — HA integration metadata
 ├── services.yaml    — sync_devices service definition
 ├── strings.json     — UI strings (English, canonical)
@@ -56,8 +57,9 @@ custom_components/aigostar/
 
 ## Key Technical Details
 
-- **Token refresh**: iotToken expires (default 7200s). Refreshed automatically every hour via `refreshToken` or full re-login as fallback.
-- **Device sync**: New devices auto-detected every 5 minutes. Manual sync via `aigostar.sync_devices` service.
+- **Online/offline detection**: `/thing/properties/get` returns Alibaba Cloud's cached TSL shadow even when a bulb has no mains power. `AigostarCoordinator` polls `/uc/listBindingByAccount` every 30s to check real `status == 1` (online) and only queries `/thing/properties/get` for online bulbs; unpowered bulbs stay `unavailable` and `code=9201` (`device offline`) marks them unavailable immediately.
+- **Token refresh**: iotToken expires (default 7200s). Refreshed automatically before expiry (30m margin) or reactively on 401/20050 via `refreshToken` with full re-login fallback.
+- **Device sync**: New devices auto-detected every 30s by the coordinator. Immediate refresh via `aigostar.sync_devices` service.
 - **Polling interval**: 30 seconds (`SCAN_INTERVAL_SECONDS` in const.py).
 - **EU region**: All endpoints use eu-central-1. Region is resolved dynamically via the region API.
 - **OA login quirk**: `oauthPlateform` must be integer `23`, not string. Field name is intentionally misspelled (matches the API).
