@@ -54,6 +54,32 @@ def install_ha_stubs() -> None:
             self._unloads.append(func)
             return func
 
+    class ConfigFlow:
+        """Records what a flow step returns, as plain dicts."""
+
+        def __init_subclass__(cls, domain: str | None = None, **kwargs) -> None:
+            super().__init_subclass__(**kwargs)
+            cls.domain = domain
+
+        def async_show_form(
+            self, *, step_id, data_schema=None, errors=None, description_placeholders=None
+        ):
+            return {
+                "type": "form",
+                "step_id": step_id,
+                "errors": errors or {},
+                "description_placeholders": description_placeholders,
+            }
+
+        def async_create_entry(self, *, title, data):
+            return {"type": "create_entry", "title": title, "data": data}
+
+        async def async_set_unique_id(self, unique_id):
+            self.unique_id = unique_id
+
+        def _abort_if_unique_id_configured(self) -> None:
+            pass
+
     class ServiceRegistry:
         def __init__(self) -> None:
             self._services: dict[tuple[str, str], object] = {}
@@ -292,6 +318,7 @@ def install_ha_stubs() -> None:
     # ------------------------------------------------------------------
 
     ha_config_entries.ConfigEntry = ConfigEntry
+    ha_config_entries.ConfigFlow = ConfigFlow
     ha_core.HomeAssistant = HomeAssistant
     ha_core.ServiceCall = ServiceCall
     ha_core.callback = callback
@@ -347,6 +374,15 @@ def install_ha_stubs() -> None:
         "homeassistant.data_entry_flow": ha_flow,
     }.items():
         sys.modules[name] = mod
+
+    try:
+        import voluptuous  # noqa: F401
+    except ImportError:
+        vol = types.ModuleType("voluptuous")
+        vol.Schema = lambda schema, *args, **kwargs: schema
+        vol.Required = lambda key, *args, **kwargs: key
+        vol.Optional = lambda key, *args, **kwargs: key
+        sys.modules["voluptuous"] = vol
 
 
 install_ha_stubs()
