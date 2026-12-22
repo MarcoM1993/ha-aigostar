@@ -3,7 +3,7 @@
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg?style=for-the-badge)](https://github.com/hacs/integration)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](LICENSE)
 [![GitHub Release](https://img.shields.io/github/v/release/MarcoM1993/ha-aigostar?style=for-the-badge)](https://github.com/MarcoM1993/ha-aigostar/releases)
-A Home Assistant custom integration for **Aigostar smart bulbs** (TG7100C chipset), **smart fans** and **smart kettles**.
+A Home Assistant custom integration for **Aigostar smart bulbs** (TG7100C chipset), **smart fans**, **smart kettles** and **smart air fryers** (experimental).
 
 Control your Aigostar devices directly from Home Assistant — no local flashing required. The integration communicates with the same backend as the AigoSmart app.
 
@@ -18,6 +18,7 @@ Control your Aigostar devices directly from Home Assistant — no local flashing
 - **RGB color** (hue/saturation) on color-capable bulbs — detected per device from the bulb's `LightType`, so white-only bulbs keep a plain brightness/temperature UI
 - **Smart fans** — on/off, 3 speeds, presets, swing, auto-off timer and key beep
 - **Smart kettles** — boil on/off, current and target temperature, keep warm
+- **Smart air fryers** (experimental) — cooking on/off, program, temperature, cook time, flip reminder, delay start, status, error and alerts
 - **Email verification** support (when the server requires a security code)
 - **Multilingual UI** — English, Italian and French translations included
 
@@ -29,12 +30,13 @@ Control your Aigostar devices directly from Home Assistant — no local flashing
 | Aigostar smart bulb, RGBCCT (E27/E14/GU10) | TG7100C (Bouffalo Lab) | AigoSmart | `light` with color | Experimental |
 | Aigostar smart tower fan (`productKey a1mZFNZz7pq`) | — | AigoSmart | `fan`, `number`, `switch` | Experimental |
 | Aigostar smart kettle (1.7 L, 2200 W) | — | AigoSmart | `water_heater`, `switch` | Experimental |
+| Aigostar smart air fryer (`productKey a1MqVKrp9JA`, 7 L) | — | AigoSmart | `switch`, `select`, `number`, `sensor` | Experimental, untested |
 
 The device type is detected from the properties each device reports (and, until it has reported any, from its category and product name). Devices that are not recognized are added as lights, as before.
 
 > Other Aigostar smart devices using the AigoSmart app may work but have not been tested. If yours is not recognized, open an issue and attach the integration's diagnostics (see [Reporting a device or a problem](#reporting-a-device-or-a-problem)).
 
-Gateways (such as the "Smart Mesh Gw") get no entities: a device whose account data marks it as a gateway is skipped unless it reports the properties of a light, fan or kettle. Earlier versions created a light entity for it. That entity is not deleted automatically: Home Assistant shows it as no longer provided by the integration, and you can delete it from **Settings** → **Devices & services** → **Entities**. Devices behind a mesh gateway (such as Bluetooth mesh downlights) are not supported yet.
+Gateways (such as the "Smart Mesh Gw") get no entities: a device whose account data marks it as a gateway is skipped unless it reports the properties of a light, fan, kettle or air fryer. Earlier versions created a light entity for it. That entity is not deleted automatically: Home Assistant shows it as no longer provided by the integration, and you can delete it from **Settings** → **Devices & services** → **Entities**. Devices behind a mesh gateway (such as Bluetooth mesh downlights) are not supported yet.
 
 ### RGB bulbs
 
@@ -65,7 +67,28 @@ The fan also reports `CuTemperature`. It is **not** exposed: the probe sits next
 
 > Turning a kettle on from Home Assistant starts heating remotely, exactly like the AigoSmart app does. Make sure there is water in it.
 
-Fans and kettles were shown as (non-working) lights by earlier versions. Those light entities are removed automatically after the update, as soon as each device is online and reports its properties. In the same way, if a device that has never reported is first guessed wrong from its category or name, the wrong entities are replaced as soon as its properties show what it is.
+### Air fryers
+
+**Experimental:** air fryer support is built from the properties an owner reported in [#25](https://github.com/MarcoM1993/ha-aigostar/issues/25) and has not been tested on a real air fryer yet. If you have one, please report how it behaves.
+
+| Control | Entity | TSL property |
+|---|---|---|
+| Cooking on / off | `switch.*` | `K` |
+| Program: Default, Cake, Fries, Shrimp, Chicken leg, Steak, Pork chop, Fish, Keep warm, Preheat, DIY | `select.*` | `M` |
+| Temperature, 80-200 °C in steps of 10 | `number.*` | `W` |
+| Cook time, 1-60 min | `number.*` | `T` |
+| Flip reminder, 0-30 min | `number.*` | `F` |
+| Delay start, 0-960 min | `number.*` | `Y` |
+| Status: Standby, Setting up, Cooking | `sensor.*` | `K` |
+| Error: OK, temperature probe open circuit (225) or short circuit (226), other (raw code in the `code` attribute) | `sensor.*` (diagnostic) | `E` |
+| Flip food alert | `sensor.*` | `Z` |
+| Lid open alert | `sensor.*` | `G` |
+
+`K` is the fryer's power state: 0 standby, 1 setting, 2 running. The cooking switch is on only while the fryer reports 2 (running): 1 shows as off. Turning it on sends 2, turning it off sends 0. The fryer starts with the program, temperature and times it has at that moment, so set those first.
+
+> **Warning: turning Cooking on from Home Assistant starts the air fryer's heating element remotely**, exactly like the AigoSmart app does, with nobody necessarily next to it. Before you turn it on, make sure the basket is in place with food in it and nothing is on top of or against the fryer. Be careful with automations and voice assistants that can turn it on.
+
+Fans, kettles and air fryers were shown as (non-working) lights by earlier versions. Those light entities are removed automatically after the update, as soon as each device is online and reports its properties. In the same way, if a device that has never reported is first guessed wrong from its category or name, the wrong entities are replaced as soon as its properties show what it is.
 
 ## Installation
 
