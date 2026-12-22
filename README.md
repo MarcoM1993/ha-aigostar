@@ -122,7 +122,7 @@ Device control is performed via the same API gateway used by the AigoSmart app.
 ### Login fails
 - Verify your email and password are correct (same as the AigoSmart app)
 - If you get a verification code prompt, check your email inbox (including spam): the code can take a few minutes to arrive
-- If Home Assistant says the verification code could not be sent, wait a minute and try again
+- If Home Assistant says the verification code could not be sent, the Home Assistant log has the server's answer: include it if you open an issue
 - Some accounts never receive the verification email even though the server accepts the request ([#14](https://github.com/MarcoM1993/ha-aigostar/issues/14)). The cause is on the Aigostar side and has not been found yet
 
 ### Devices show as unavailable

@@ -19,7 +19,7 @@
     },
     "error": {
       "cannot_connect": "Échec de la connexion. Vérifiez votre email et votre mot de passe.",
-      "code_not_sent": "Le code de vérification n'a pas pu être envoyé. Attendez une minute et réessayez.",
+      "code_not_sent": "Le code de vérification n'a pas pu être envoyé. La raison figure dans le journal de Home Assistant.",
       "invalid_code": "Code de vérification invalide. Réessayez.",
       "unknown": "Erreur inattendue. Consultez les logs de Home Assistant."
     },

@@ -19,7 +19,7 @@
     },
     "error": {
       "cannot_connect": "Login fallito. Controlla email e password.",
-      "code_not_sent":  "Impossibile inviare il codice di verifica. Attendi un minuto e riprova.",
+      "code_not_sent":  "Impossibile inviare il codice di verifica. Il motivo è nel log di Home Assistant.",
       "invalid_code":   "Codice di verifica non valido. Riprova.",
       "unknown":        "Errore imprevisto. Controlla i log di Home Assistant."
     },

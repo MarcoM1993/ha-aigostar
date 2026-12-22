@@ -19,7 +19,7 @@
     },
     "error": {
       "cannot_connect": "Login failed. Check email and password.",
-      "code_not_sent":  "The verification code could not be sent. Wait a minute and try again.",
+      "code_not_sent":  "The verification code could not be sent. The Home Assistant log has the reason.",
       "invalid_code":   "Invalid verification code. Try again.",
       "unknown":        "Unexpected error. Check Home Assistant logs."
     },
