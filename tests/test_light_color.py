@@ -1,0 +1,352 @@
+"""Tests for device classification, value parsing and RGB/HS colour on lights."""
+from __future__ import annotations
+
+import unittest
+
+from tests.fake_cloud import FakeCloud, async_setup_coordinator, async_setup_platform
+
+from custom_components.aigostar.const import (  # noqa: E402
+    DEVICE_TYPE_FAN,
+    DEVICE_TYPE_KETTLE,
+    DEVICE_TYPE_LIGHT,
+    DOMAIN,
+)
+from custom_components.aigostar.devices import (  # noqa: E402
+    device_type_from_metadata,
+    device_type_from_properties,
+    resolve_device_type,
+    to_bool,
+    to_int,
+    to_number,
+    to_struct,
+)
+from custom_components.aigostar.light import (  # noqa: E402
+    AigostarLight,
+    async_setup_entry as setup_lights,
+)
+from homeassistant.components.light import ColorMode  # noqa: E402
+from homeassistant.core import HomeAssistant  # noqa: E402
+from homeassistant.helpers import entity_registry as er  # noqa: E402
+
+RGB_PROPS = {
+    "LightSwitch": 1,
+    "Brightness": 51,
+    "ColorTemperature": 0,
+    "LightMode": 1,
+    "HSVColor": {"Hue": 120, "Saturation": 100, "Value": 51},
+}
+WHITE_PROPS = {"LightSwitch": 1, "Brightness": 100, "ColorTemperature": 50, "LightMode": 0}
+
+
+class TestClassification(unittest.TestCase):
+    def test_properties_prove_the_type(self) -> None:
+        self.assertEqual(
+            device_type_from_properties({"powerstate": 1, "windspeed": 2}), DEVICE_TYPE_FAN
+        )
+        self.assertEqual(
+            device_type_from_properties({"HeatingSwitch": 0, "Target_temperature": 80}),
+            DEVICE_TYPE_KETTLE,
+        )
+        # LightSwitch wins: a device that works as a light keeps its light
+        self.assertEqual(
+            device_type_from_properties({"LightSwitch": 1, "powerstate": 1, "windspeed": 1}),
+            DEVICE_TYPE_LIGHT,
+        )
+        # Partial signatures prove nothing (e.g. another appliance with a target temperature)
+        self.assertIsNone(device_type_from_properties({"powerstate": 1}))
+        self.assertIsNone(device_type_from_properties({"Target_temperature": 180}))
+        self.assertIsNone(device_type_from_properties({}))
+
+    def test_metadata_fallback(self) -> None:
+        self.assertEqual(device_type_from_metadata({"categoryKey": "Fan"}), DEVICE_TYPE_FAN)
+        self.assertEqual(
+            device_type_from_metadata({"productName": "Bouilloire Électrique"}),
+            DEVICE_TYPE_KETTLE,
+        )
+        self.assertEqual(device_type_from_metadata({"productName": "空气炸锅"}), DEVICE_TYPE_LIGHT)
+
+    def test_resolution_order(self) -> None:
+        fan_props = {"powerstate": 1, "windspeed": 1}
+        # Properties win and confirm
+        self.assertEqual(
+            resolve_device_type((DEVICE_TYPE_KETTLE, False), None, {}, fan_props),
+            (DEVICE_TYPE_FAN, True),
+        )
+        self.assertEqual(
+            resolve_device_type((DEVICE_TYPE_FAN, True), None, {}, {"LightSwitch": 1}),
+            (DEVICE_TYPE_LIGHT, True),
+        )
+        # A poll without proof keeps what the device already was
+        self.assertEqual(
+            resolve_device_type((DEVICE_TYPE_KETTLE, True), None, {}, {}),
+            (DEVICE_TYPE_KETTLE, True),
+        )
+        # Then the registry, then the metadata, both unconfirmed
+        self.assertEqual(
+            resolve_device_type(None, DEVICE_TYPE_KETTLE, {"categoryKey": "fan"}, {}),
+            (DEVICE_TYPE_KETTLE, False),
+        )
+        self.assertEqual(
+            resolve_device_type(None, None, {"categoryKey": "fan"}, {}),
+            (DEVICE_TYPE_FAN, False),
+        )
+        self.assertEqual(resolve_device_type(None, None, {}, {}), (DEVICE_TYPE_LIGHT, False))
+
+
+class TestParsing(unittest.TestCase):
+    def test_numbers_and_bools(self) -> None:
+        self.assertEqual(to_number("42"), 42.0)
+        self.assertIsNone(to_number(None))
+        self.assertIsNone(to_number("nan"))
+        self.assertIsNone(to_number("inf"))
+        self.assertEqual(to_int("2.6"), 3)
+        self.assertFalse(to_bool("0"))
+        self.assertTrue(to_bool(1))
+        self.assertTrue(to_bool("on"))
+        self.assertIsNone(to_bool(None))
+        self.assertIsNone(to_bool("garbage"))
+
+    def test_struct_from_dict_or_json(self) -> None:
+        self.assertEqual(to_struct({"Hue": 1}), {"Hue": 1})
+        self.assertEqual(to_struct('{"Hue": 1}'), {"Hue": 1})
+        self.assertIsNone(to_struct("not json"))
+        self.assertIsNone(to_struct("[1, 2]"))
+        self.assertIsNone(to_struct(None))
+
+    def test_brightness_round_trip_is_lossless(self) -> None:
+        for aigo in range(1, 101):
+            ha = AigostarLight._aigo_to_ha_brightness(aigo)
+            self.assertEqual(AigostarLight._ha_to_aigo_brightness(ha), aigo)
+        self.assertEqual(AigostarLight._ha_to_aigo_brightness(255), 100)
+        self.assertEqual(AigostarLight._ha_to_aigo_brightness(0), 1)
+
+
+class TestLightColor(unittest.IsolatedAsyncioTestCase):
+    async def test_color_support_is_detected_per_device(self) -> None:
+        cloud = FakeCloud(
+            [
+                {"iotId": "rgb", "nickName": "Sofa", "status": 1},
+                {"iotId": "white", "nickName": "Hall", "status": 1},
+                {"iotId": "offline", "nickName": "Bath", "status": 3},
+            ],
+            {"rgb": dict(RGB_PROPS), "white": dict(WHITE_PROPS)},
+        )
+        with cloud:
+            hass, entry, coord = await async_setup_coordinator()
+            lights = await async_setup_platform(hass, entry, coord, setup_lights)
+
+            rgb, white, offline = lights["rgb"], lights["white"], lights["offline"]
+            self.assertEqual(rgb._attr_supported_color_modes, {ColorMode.COLOR_TEMP, ColorMode.HS})
+            self.assertEqual(rgb.color_mode, ColorMode.HS)
+            self.assertEqual(rgb.hs_color, (120.0, 100.0))
+            self.assertIsNone(rgb.color_temp_kelvin)
+            self.assertEqual(rgb.brightness, AigostarLight._aigo_to_ha_brightness(51))
+
+            self.assertEqual(white._attr_supported_color_modes, {ColorMode.COLOR_TEMP})
+            self.assertEqual(white.color_mode, ColorMode.COLOR_TEMP)
+            self.assertIsNone(white.hs_color)
+            self.assertEqual(white.color_temp_kelvin, 4600)
+
+            # Offline bulbs start white-only and upgrade once they report HSVColor
+            self.assertEqual(offline._attr_supported_color_modes, {ColorMode.COLOR_TEMP})
+            cloud.devices[2]["status"] = 1
+            cloud.props["offline"] = dict(RGB_PROPS, HSVColor='{"Hue": 10, "Saturation": 50, "Value": 100}')
+            await coord.async_refresh()
+            self.assertIn(ColorMode.HS, offline._attr_supported_color_modes)
+            self.assertEqual(offline.hs_color, (10.0, 50.0))
+            self.assertEqual(offline.brightness, 255)
+
+            # A later snapshot without HSVColor never retracts colour support
+            cloud.props["offline"] = dict(WHITE_PROPS)
+            await coord.async_refresh()
+            self.assertIn(ColorMode.HS, offline._attr_supported_color_modes)
+            self.assertEqual(offline.color_mode, ColorMode.COLOR_TEMP)
+
+    async def test_turn_on_payloads(self) -> None:
+        cloud = FakeCloud(
+            [
+                {"iotId": "rgb", "status": 1},
+                {"iotId": "white", "status": 1},
+            ],
+            {"rgb": dict(RGB_PROPS), "white": dict(WHITE_PROPS)},
+        )
+        with cloud:
+            hass, entry, coord = await async_setup_coordinator()
+            lights = await async_setup_platform(hass, entry, coord, setup_lights)
+            rgb, white = lights["rgb"], lights["white"]
+
+            await rgb.async_turn_on(hs_color=(240, 90), brightness=64)
+            self.assertEqual(
+                cloud.set_calls[-1],
+                ("rgb", {
+                    "LightSwitch": 1,
+                    "HSVColor": {"Hue": 240, "Saturation": 90, "Value": 26},
+                    "LightMode": 1,
+                }),
+            )
+            self.assertEqual(rgb.hs_color, (240.0, 90.0))
+            self.assertEqual(rgb.brightness, 64)
+
+            # Brightness alone in colour mode rewrites HSVColor and keeps the hue
+            await rgb.async_turn_on(brightness=200)
+            self.assertEqual(
+                cloud.set_calls[-1],
+                ("rgb", {
+                    "LightSwitch": 1,
+                    "HSVColor": {"Hue": 240, "Saturation": 90, "Value": 79},
+                    "LightMode": 1,
+                }),
+            )
+
+            # Leaving colour mode carries the shown brightness over to white mode
+            await rgb.async_turn_on(color_temp_kelvin=3500)
+            self.assertEqual(
+                cloud.set_calls[-1],
+                ("rgb", {
+                    "LightSwitch": 1,
+                    "ColorTemperature": 21,
+                    "LightMode": 0,
+                    "Brightness": 79,
+                }),
+            )
+            self.assertEqual(rgb.brightness, 200)
+
+            # Colour temperature alone in white mode does not touch brightness
+            await rgb.async_turn_on(color_temp_kelvin=3500)
+            self.assertEqual(
+                cloud.set_calls[-1],
+                ("rgb", {"LightSwitch": 1, "ColorTemperature": 21, "LightMode": 0}),
+            )
+            self.assertEqual(rgb.color_mode, ColorMode.COLOR_TEMP)
+            self.assertEqual(rgb.color_temp_kelvin, 3500)
+            self.assertIsNone(rgb.hs_color)
+
+            # Brightness alone in white mode uses the plain Brightness property
+            await rgb.async_turn_on(brightness=128)
+            self.assertEqual(cloud.set_calls[-1], ("rgb", {"LightSwitch": 1, "Brightness": 51}))
+
+            # A plain switch-on sends only the switch, as before
+            await white.async_turn_on()
+            self.assertEqual(cloud.set_calls[-1], ("white", {"LightSwitch": 1}))
+
+            # A white-only bulb never receives HSVColor
+            await white.async_turn_on(hs_color=(0, 100), brightness=255)
+            self.assertEqual(cloud.set_calls[-1], ("white", {"LightSwitch": 1, "Brightness": 100}))
+
+    async def test_unreadable_hsvcolor_does_not_prove_color(self) -> None:
+        for unreadable in (None, "not json", {"Hue": None, "Saturation": 100}):
+            cloud = FakeCloud(
+                [{"iotId": "w", "status": 1}],
+                {"w": dict(WHITE_PROPS, HSVColor=unreadable)},
+            )
+            with cloud:
+                hass, entry, coord = await async_setup_coordinator()
+                light = (await async_setup_platform(hass, entry, coord, setup_lights))["w"]
+                self.assertEqual(light._attr_supported_color_modes, {ColorMode.COLOR_TEMP})
+                await light.async_turn_on(hs_color=(0, 100), brightness=255)
+                self.assertNotIn("HSVColor", cloud.set_calls[-1][1])
+
+                # A readable HSVColor later still proves colour support
+                cloud.props["w"]["HSVColor"] = {"Hue": 30, "Saturation": 80, "Value": 100}
+                light._last_command_mono = None  # skip the post-command grace window
+                await coord.async_refresh()
+                self.assertIn(ColorMode.HS, light._attr_supported_color_modes)
+
+    async def test_garbage_values_do_not_break_the_update(self) -> None:
+        cloud = FakeCloud(
+            [{"iotId": "rgb", "status": 1}],
+            {"rgb": dict(RGB_PROPS)},
+        )
+        with cloud:
+            hass, entry, coord = await async_setup_coordinator()
+            lights = await async_setup_platform(hass, entry, coord, setup_lights)
+            rgb = lights["rgb"]
+
+            cloud.props["rgb"] = {
+                "LightSwitch": "0",
+                "Brightness": None,
+                "LightMode": "nan",
+                "HSVColor": "garbage",
+            }
+            await coord.async_refresh()
+            self.assertTrue(rgb.available)
+            self.assertFalse(rgb.is_on)
+            self.assertEqual(rgb.color_mode, ColorMode.HS)  # unchanged
+            self.assertEqual(rgb.hs_color, (120.0, 100.0))  # unchanged
+
+
+class TestNotLights(unittest.IsolatedAsyncioTestCase):
+    async def test_proven_fans_and_kettles_lose_their_old_light(self) -> None:
+        cloud = FakeCloud(
+            [
+                {"iotId": "bulb", "status": 1},
+                {"iotId": "fan1", "categoryKey": "fan", "status": 3},
+                {"iotId": "kettle1", "status": 1},
+                {"iotId": "mystery", "status": 3},
+            ],
+            {
+                "bulb": dict(WHITE_PROPS),
+                "kettle1": {"HeatingSwitch": 0, "temperature": 20, "Target_temperature": 80},
+            },
+        )
+        with cloud:
+            hass = HomeAssistant()
+            registry = er.async_get(hass)
+            # v2.0.5 created a light entity for every device, fans and kettles included
+            for iot_id in ("bulb", "fan1", "kettle1", "mystery"):
+                registry.add("light", DOMAIN, iot_id)
+
+            hass, entry, coord = await async_setup_coordinator(hass)
+            lights = await async_setup_platform(hass, entry, coord, setup_lights)
+            self.assertIsNotNone(registry.async_get_entity_id("light", DOMAIN, "bulb"))
+            # The kettle proved what it is: its old light goes
+            self.assertIsNone(registry.async_get_entity_id("light", DOMAIN, "kettle1"))
+            # The offline fan keeps the light it had until it proves otherwise:
+            # its category alone deletes nothing
+            self.assertEqual(set(lights), {"bulb", "mystery", "fan1"})
+            self.assertIsNotNone(registry.async_get_entity_id("light", DOMAIN, "fan1"))
+
+            # Both offline devices report: the fan is confirmed, "mystery" turns out a fan too
+            cloud.devices[1]["status"] = 1
+            cloud.devices[3]["status"] = 1
+            cloud.props["fan1"] = {"powerstate": 0, "windspeed": 1, "mode": 0}
+            cloud.props["mystery"] = {"powerstate": 0, "windspeed": 1, "mode": 0}
+            await coord.async_refresh()
+            self.assertEqual(coord.data["mystery"].device_type, DEVICE_TYPE_FAN)
+            self.assertIsNone(registry.async_get_entity_id("light", DOMAIN, "fan1"))
+            self.assertIsNone(registry.async_get_entity_id("light", DOMAIN, "mystery"))
+
+    async def test_light_with_a_fan_category_keeps_its_light(self) -> None:
+        cloud = FakeCloud(
+            [{"iotId": "odd", "categoryKey": "fan", "status": 3}],
+            {"odd": dict(WHITE_PROPS)},
+        )
+        with cloud:
+            hass = HomeAssistant()
+            registry = er.async_get(hass)
+            registry.add("light", DOMAIN, "odd")
+            hass, entry, coord = await async_setup_coordinator(hass)
+            lights = await async_setup_platform(hass, entry, coord, setup_lights)
+            # Offline: the registered light wins over the "fan" category
+            self.assertEqual(set(lights), {"odd"})
+
+            cloud.devices[0]["status"] = 1
+            await coord.async_refresh()
+            self.assertEqual(coord.data["odd"].device_type, DEVICE_TYPE_LIGHT)
+            self.assertEqual(set(lights.refresh()), {"odd"})
+            self.assertIsNotNone(registry.async_get_entity_id("light", DOMAIN, "odd"))
+
+    async def test_offline_kettle_keeps_its_type_across_restarts(self) -> None:
+        # Localized name, no category: nothing in the metadata says "kettle"
+        cloud = FakeCloud([{"iotId": "k", "productName": "Bollitore", "status": 3}], {})
+        with cloud:
+            hass = HomeAssistant()
+            er.async_get(hass).add("water_heater", DOMAIN, "k")
+            hass, entry, coord = await async_setup_coordinator(hass)
+            lights = await async_setup_platform(hass, entry, coord, setup_lights)
+            self.assertEqual(coord.data["k"].device_type, DEVICE_TYPE_KETTLE)
+            self.assertEqual(lights, {})
+
+
+if __name__ == "__main__":
+    unittest.main()

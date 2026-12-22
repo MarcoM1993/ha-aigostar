@@ -21,6 +21,46 @@ PROP_SWITCH     = "LightSwitch"       # bool  0=off 1=on
 PROP_BRIGHTNESS = "Brightness"        # int   1-100 (percentage)
 PROP_COLOR_TEMP = "ColorTemperature"  # int   0-100 (0=warm 2700K, 100=cool 6500K)
 PROP_LIGHT_MODE = "LightMode"         # enum  0=white 1=color(RGB)
+PROP_HSV_COLOR  = "HSVColor"          # struct {Hue:0-360, Saturation:0-100, Value:1-100}
+
+# LightMode values
+LIGHT_MODE_WHITE = 0
+LIGHT_MODE_COLOR = 1
+
+# HSVColor struct members and ranges (RGBCCT bulbs)
+HSV_KEY_HUE        = "Hue"
+HSV_KEY_SATURATION = "Saturation"
+HSV_KEY_VALUE      = "Value"
+AIGO_HUE_MAX = 360
+AIGO_SAT_MAX = 100
+
+# TSL properties for Aigostar smart kettles
+PROP_KETTLE_HEATING   = "HeatingSwitch"       # bool  0/1 boil
+PROP_KETTLE_TEMP      = "temperature"         # int   current water temperature (°C)
+PROP_KETTLE_TARGET    = "Target_temperature"  # int   target temperature (°C)
+PROP_KETTLE_KEEP_WARM = "heatpreservation"    # bool  0/1 keep warm
+KETTLE_MIN_TEMP = 40
+KETTLE_MAX_TEMP = 100
+
+# TSL properties for Aigostar smart fans (productKey a1mZFNZz7pq, categoryKey "fan")
+PROP_FAN_POWER     = "powerstate"              # bool  0=off 1=on
+PROP_FAN_SPEED     = "windspeed"               # enum  1|2|3
+PROP_FAN_MODE      = "mode"                    # enum  0=normal 1=natural 2=sleep
+PROP_FAN_OSCILLATE = "angleAutoLROnOff"        # bool  left/right auto swing
+PROP_FAN_TIMER     = "appointmentClosingTime"  # int   0-24 h auto-off
+PROP_FAN_BUZZER    = "buzzerSwitch"            # bool  key beep
+FAN_SPEEDS = [1, 2, 3]
+FAN_PRESET_MODES = {0: "normal", 1: "natural", 2: "sleep"}
+FAN_TIMER_MAX_HOURS = 24
+
+# Device types, decided per device by devices.classify_device()
+DEVICE_TYPE_LIGHT  = "light"
+DEVICE_TYPE_KETTLE = "kettle"
+DEVICE_TYPE_FAN    = "fan"
+
+# Fallback hints used only while a device has not reported its properties yet
+CATEGORY_FAN       = "fan"
+KETTLE_NAME_HINTS  = ("kettle", "bouilloire")
 
 # Kelvin <-> Aigostar percentage conversion
 KELVIN_WARM = 2700   # ColorTemperature = 0
@@ -35,6 +75,8 @@ SCAN_INTERVAL_SECONDS = 30
 
 # Grace period after a successful set command before trusting cloud shadow reads
 COMMAND_SHADOW_GRACE_SECONDS = 4.0
+# Fans take longer: the cloud was measured serving the old value for several seconds
+FAN_COMMAND_GRACE_SECONDS = 12.0
 
 # Alibaba Cloud IoT device status & error codes
 DEVICE_STATUS_ONLINE     = 1

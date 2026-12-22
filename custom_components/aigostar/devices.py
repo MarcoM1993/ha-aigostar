@@ -1,0 +1,137 @@
+"""Device classification and defensive parsing of Alibaba Cloud IoT TSL values."""
+from __future__ import annotations
+
+import json
+import math
+from typing import Any
+
+from .const import (
+    CATEGORY_FAN,
+    DEVICE_TYPE_FAN,
+    DEVICE_TYPE_KETTLE,
+    DEVICE_TYPE_LIGHT,
+    KETTLE_NAME_HINTS,
+    PROP_FAN_POWER,
+    PROP_FAN_SPEED,
+    PROP_KETTLE_HEATING,
+    PROP_KETTLE_TARGET,
+    PROP_SWITCH,
+)
+
+# Property sets that identify a device type. A bulb reports LightSwitch; the
+# fan and the kettle TSLs have no LightSwitch.
+FAN_SIGNATURE = frozenset({PROP_FAN_POWER, PROP_FAN_SPEED})
+KETTLE_SIGNATURE = frozenset({PROP_KETTLE_HEATING, PROP_KETTLE_TARGET})
+
+
+def device_type_from_properties(properties: dict[str, Any]) -> str | None:
+    """Return the device type the TSL properties prove, or None.
+
+    LightSwitch wins, so a device that works as a light today keeps its light.
+    """
+    keys = set(properties or ())
+    if PROP_SWITCH in keys:
+        return DEVICE_TYPE_LIGHT
+    if FAN_SIGNATURE <= keys:
+        return DEVICE_TYPE_FAN
+    if KETTLE_SIGNATURE <= keys:
+        return DEVICE_TYPE_KETTLE
+    return None
+
+
+def device_type_from_metadata(raw_device: dict[str, Any]) -> str:
+    """Best guess from the account metadata, for a device that never reported.
+
+    productName is localized by the cloud (it can be French or Chinese), so
+    categoryKey is preferred. Anything unrecognized stays a light, which is what
+    every device was before other device types were supported.
+    """
+    category = str(raw_device.get("categoryKey") or "").strip().lower()
+    product = str(raw_device.get("productName") or "").strip().lower()
+    if category == CATEGORY_FAN:
+        return DEVICE_TYPE_FAN
+    if "kettle" in category or any(hint in product for hint in KETTLE_NAME_HINTS):
+        return DEVICE_TYPE_KETTLE
+    return DEVICE_TYPE_LIGHT
+
+
+def resolve_device_type(
+    previous: tuple[str, bool] | None,
+    registered: str | None,
+    raw_device: dict[str, Any],
+    properties: dict[str, Any],
+) -> tuple[str, bool]:
+    """Return (device type, confirmed by properties) for one poll.
+
+    In order: what the properties prove; what this device already was in this
+    session (a poll without properties must not change it); the type of the
+    entity it already has in the entity registry (a fan or kettle offline at a
+    restart stays one); the account metadata. Only a type proved by properties
+    is "confirmed", and only a confirmed type may delete another entity.
+    """
+    proven = device_type_from_properties(properties)
+    if proven is not None:
+        return proven, True
+    if previous is not None:
+        return previous
+    if registered is not None:
+        return registered, False
+    return device_type_from_metadata(raw_device), False
+
+
+def device_name(raw_device: dict[str, Any], iot_id: str) -> str:
+    """User-facing device name as set in the AigoSmart app."""
+    name = raw_device.get("nickName") or raw_device.get("deviceName") or iot_id[:12]
+    return str(name).strip()
+
+
+# ----------------------------------------------------------------------
+# Defensive parsing: cloud values may be strings, None or garbage
+# ----------------------------------------------------------------------
+
+
+def to_number(value: Any) -> float | None:
+    """Return a finite float, or None when the value is not a usable number."""
+    if isinstance(value, bool):
+        return float(value)
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def to_int(value: Any) -> int | None:
+    """Return the value rounded to an int, or None."""
+    number = to_number(value)
+    return None if number is None else int(round(number))
+
+
+def to_bool(value: Any) -> bool | None:
+    """Return a bool for 0/1, "0"/"1", true/false and on/off; None otherwise."""
+    if isinstance(value, bool):
+        return value
+    number = to_number(value)
+    if number is not None:
+        return number != 0
+    if isinstance(value, str):
+        text = value.strip().lower()
+        if text in ("true", "on"):
+            return True
+        if text in ("false", "off"):
+            return False
+    return None
+
+
+def to_struct(value: Any) -> dict[str, Any] | None:
+    """Return a struct property, which may arrive as a dict or a JSON string."""
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, str):
+        try:
+            decoded = json.loads(value)
+        except ValueError:
+            return None
+        if isinstance(decoded, dict):
+            return decoded
+    return None
