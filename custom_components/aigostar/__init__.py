@@ -13,7 +13,7 @@ from .coordinator import AigostarCoordinator
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = ["light"]
+PLATFORMS = ["light", "switch", "water_heater"]
 SERVICE_SYNC = "sync_devices"
 
 

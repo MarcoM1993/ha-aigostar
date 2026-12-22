@@ -2,8 +2,8 @@
   "config": {
     "step": {
       "user": {
-        "title": "Add Aigostar bulbs",
-        "description": "Enter your AigoSmart account credentials.\n\nAll connected bulbs will be discovered automatically.",
+        "title": "Add Aigostar devices",
+        "description": "Enter your AigoSmart account credentials.\n\nAll connected devices will be discovered automatically.",
         "data": {
           "email": "Email (AigoSmart account)",
           "password": "Password"
@@ -24,6 +24,13 @@
     },
     "abort": {
       "already_configured": "Aigostar account is already configured."
+    }
+  },
+  "entity": {
+    "switch": {
+      "keep_warm": {
+        "name": "Keep warm"
+      }
     }
   },
   "services": {

@@ -1,0 +1,42 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Ajouter des appareils Aigostar",
+        "description": "Entrez vos identifiants AigoSmart.\n\nTous les appareils liés à votre compte seront découverts automatiquement.\nLe renouvellement du jeton est géré automatiquement.",
+        "data": {
+          "email": "Email (compte AigoSmart)",
+          "password": "Mot de passe"
+        }
+      },
+      "verify": {
+        "title": "Vérification par email",
+        "description": "Un code de vérification a été envoyé à votre adresse email.\nVeuillez l'entrer ci-dessous.",
+        "data": {
+          "security_code": "Code de vérification"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Échec de la connexion. Vérifiez votre email et votre mot de passe.",
+      "invalid_code": "Code de vérification invalide. Réessayez.",
+      "unknown": "Erreur inattendue. Consultez les logs de Home Assistant."
+    },
+    "abort": {
+      "already_configured": "Le compte Aigostar est déjà configuré."
+    }
+  },
+  "entity": {
+    "switch": {
+      "keep_warm": {
+        "name": "Maintien au chaud"
+      }
+    }
+  },
+  "services": {
+    "sync_devices": {
+      "name": "Synchroniser les appareils",
+      "description": "Relancer la découverte de tous les appareils depuis le cloud Aigostar."
+    }
+  }
+}
