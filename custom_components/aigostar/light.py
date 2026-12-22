@@ -1,5 +1,5 @@
 """
-Light platform for Aigostar — multi-device support.
+Light platform for Aigostar — multi-device support via DataUpdateCoordinator.
 
 Supported TSL properties (TG7100C):
   - LightSwitch      bool  0/1
@@ -10,7 +10,7 @@ Supported TSL properties (TG7100C):
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
+import time
 from typing import Any
 
 from homeassistant.components.light import (
@@ -20,14 +20,15 @@ from homeassistant.components.light import (
     LightEntity,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .alibaba_api import AlibabaIoTClient
 from .const import (
     AIGO_BRIGHT_MAX,
     AIGO_BRIGHT_MIN,
+    COMMAND_SHADOW_GRACE_SECONDS,
     DOMAIN,
     HA_BRIGHT_MAX,
     KELVIN_COOL,
@@ -36,12 +37,10 @@ from .const import (
     PROP_COLOR_TEMP,
     PROP_LIGHT_MODE,
     PROP_SWITCH,
-    SCAN_INTERVAL_SECONDS,
 )
+from .coordinator import AigostarCoordinator, AigostarDeviceData
 
 _LOGGER = logging.getLogger(__name__)
-
-SCAN_INTERVAL = timedelta(seconds=SCAN_INTERVAL_SECONDS)
 
 
 async def async_setup_entry(
@@ -49,71 +48,66 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    entry_data = hass.data[DOMAIN][entry.entry_id]
-    devices = entry_data["devices"]
-    iot_token = entry_data["iot_token"]
-    app_key = entry_data["app_key"]
-    app_secret = entry_data["app_secret"]
+    coordinator: AigostarCoordinator = hass.data[DOMAIN][entry.entry_id]
+    known_ids: set[str] = set()
 
-    entities = []
-    for dev in devices:
-        iot_id = dev.get("iotId", "")
-        nick = dev.get("nickName") or dev.get("deviceName") or iot_id[:12]
-        status = dev.get("status", 0)
+    @callback
+    def _async_discover_new_entities() -> None:
+        current_data = coordinator.data or {}
+        new_entities: list[AigostarLight] = []
+        for iot_id, dev_data in current_data.items():
+            if iot_id not in known_ids:
+                known_ids.add(iot_id)
+                new_entities.append(AigostarLight(coordinator, dev_data))
+        if new_entities:
+            _LOGGER.info("Aigostar: adding %d light entities", len(new_entities))
+            async_add_entities(new_entities)
 
-        client = AlibabaIoTClient(
-            iot_id=iot_id,
-            iot_token=iot_token,
-            app_key=app_key,
-            app_secret=app_secret,
-        )
-        entities.append(AigostarLight(client, iot_id, nick, online=(status == 1), raw_device=dev))
-
-    # Register entities for token refresh
-    hass.data.setdefault(f"{DOMAIN}_entities", {})
-    hass.data[f"{DOMAIN}_entities"][entry.entry_id] = entities
-
-    _LOGGER.info("Aigostar: creating %d light entities", len(entities))
-    async_add_entities(entities, update_before_add=True)
+    _async_discover_new_entities()
+    entry.async_on_unload(coordinator.async_add_listener(_async_discover_new_entities))
 
 
-class AigostarLight(LightEntity):
+class AigostarLight(CoordinatorEntity[AigostarCoordinator], LightEntity):
     """Aigostar smart bulb."""
 
     _attr_has_entity_name = True
     _attr_name = None  # Use device name as entity name
     _attr_supported_color_modes = {ColorMode.COLOR_TEMP}
-    _attr_color_mode            = ColorMode.COLOR_TEMP
+    _attr_color_mode = ColorMode.COLOR_TEMP
     _attr_min_color_temp_kelvin = KELVIN_WARM
     _attr_max_color_temp_kelvin = KELVIN_COOL
 
     def __init__(
-        self, client: AlibabaIoTClient, iot_id: str, name: str,
-        online: bool, raw_device: dict | None = None,
+        self,
+        coordinator: AigostarCoordinator,
+        dev_data: AigostarDeviceData,
     ) -> None:
-        self._client = client
-        self._attr_unique_id = iot_id
+        super().__init__(coordinator)
+        self._iot_id = dev_data.iot_id
+        self._attr_unique_id = dev_data.iot_id
 
-        raw = raw_device or {}
+        raw = dev_data.raw_device or {}
+        name = raw.get("nickName") or raw.get("deviceName") or dev_data.iot_id[:12]
         product_name = raw.get("productName") or raw.get("categoryName") or "Smart Bulb"
         fw_version = raw.get("firmwareVersion") or raw.get("moduleVersion") or None
 
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, iot_id)},
+            identifiers={(DOMAIN, dev_data.iot_id)},
             name=name,
             manufacturer="Aigostar",
             model=product_name,
             sw_version=fw_version,
         )
 
-        self._is_on:        bool = False
-        self._brightness:   int  = 255
-        self._color_temp_k: int  = 4000
-        self._available:    bool = online
+        self._is_on: bool = False
+        self._brightness: int = 255
+        self._color_temp_k: int = 4000
+        self._online: bool = dev_data.online
+        self._last_command_mono: float = -1000.0
+        self._last_offline_mono: float = -1000.0
 
-    def update_token(self, new_token: str) -> None:
-        """Update the iotToken after a refresh."""
-        self._client.iot_token = new_token
+        if dev_data.online and dev_data.properties:
+            self._apply_props(dev_data.properties)
 
     # ------------------------------------------------------------------
     # Conversions
@@ -158,13 +152,13 @@ class AigostarLight(LightEntity):
 
     @property
     def available(self) -> bool:
-        return self._available
+        return super().available and self._online
 
     # ------------------------------------------------------------------
-    # Update (polling)
+    # Coordinator updates
     # ------------------------------------------------------------------
 
-    def _apply_props(self, props: dict) -> None:
+    def _apply_props(self, props: dict[str, Any]) -> None:
         if PROP_SWITCH in props:
             self._is_on = bool(props[PROP_SWITCH])
         if PROP_BRIGHTNESS in props:
@@ -172,47 +166,79 @@ class AigostarLight(LightEntity):
         if PROP_COLOR_TEMP in props:
             self._color_temp_k = self._aigo_to_kelvin(int(props[PROP_COLOR_TEMP]))
 
-    def update(self) -> None:
-        try:
-            props = self._client.get_properties_sync()
-            self._apply_props(props)
-            self._available = True
-        except Exception as exc:
-            _LOGGER.warning("Aigostar [%s] update failed: %s", self._attr_unique_id, exc)
-            self._available = False
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        dev_data = (self.coordinator.data or {}).get(self._iot_id)
+        if dev_data is None:
+            self._online = False
+            self.async_write_ha_state()
+            return
+
+        # Ignore an overlapping poll that started before a command detected offline state
+        if self._last_offline_mono > dev_data.poll_started_mono:
+            self._online = False
+            self.async_write_ha_state()
+            return
+
+        self._online = dev_data.online
+
+        # Only apply cloud shadow when online and after recent command shadow propagation
+        if dev_data.online and dev_data.properties:
+            if dev_data.poll_started_mono >= self._last_command_mono + COMMAND_SHADOW_GRACE_SECONDS:
+                self._apply_props(dev_data.properties)
+
+        self.async_write_ha_state()
+
+    @callback
+    def _mark_offline_from_command(self) -> None:
+        self._last_offline_mono = time.monotonic()
+        self._online = False
+        self.async_write_ha_state()
 
     # ------------------------------------------------------------------
     # Commands
     # ------------------------------------------------------------------
 
-    def turn_on(self, **kwargs: Any) -> None:
-        try:
-            items: dict[str, Any] = {PROP_SWITCH: 1}
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        items: dict[str, Any] = {PROP_SWITCH: 1}
+        new_brightness: int | None = None
+        new_color_temp_k: int | None = None
 
-            if ATTR_BRIGHTNESS in kwargs:
-                ha_b = int(kwargs[ATTR_BRIGHTNESS])
-                items[PROP_BRIGHTNESS] = self._ha_to_aigo_brightness(ha_b)
-                self._brightness = ha_b
+        if ATTR_BRIGHTNESS in kwargs:
+            new_brightness = int(kwargs[ATTR_BRIGHTNESS])
+            items[PROP_BRIGHTNESS] = self._ha_to_aigo_brightness(new_brightness)
 
-            if ATTR_COLOR_TEMP_KELVIN in kwargs:
-                k = int(kwargs[ATTR_COLOR_TEMP_KELVIN])
-                items[PROP_COLOR_TEMP] = self._kelvin_to_aigo(k)
-                items[PROP_LIGHT_MODE] = 0  # white mode
-                self._color_temp_k = k
+        if ATTR_COLOR_TEMP_KELVIN in kwargs:
+            new_color_temp_k = int(kwargs[ATTR_COLOR_TEMP_KELVIN])
+            items[PROP_COLOR_TEMP] = self._kelvin_to_aigo(new_color_temp_k)
+            items[PROP_LIGHT_MODE] = 0  # white mode
 
-            self._client.set_properties_sync(items)
-            self._is_on     = True
-            self._available = True
+        ok = await self.coordinator.async_set_device_properties(self._iot_id, items)
+        if not ok:
+            self._mark_offline_from_command()
+            return
 
-        except Exception as exc:
-            _LOGGER.error("Aigostar turn_on failed [%s]: %s", self._attr_unique_id, exc)
-            self._available = False
+        self._last_command_mono = time.monotonic()
+        self._last_offline_mono = -1000.0
+        self._is_on = True
+        if new_brightness is not None:
+            self._brightness = new_brightness
+        if new_color_temp_k is not None:
+            self._color_temp_k = new_color_temp_k
+        self._online = True
+        self.async_write_ha_state()
 
-    def turn_off(self, **kwargs: Any) -> None:
-        try:
-            self._client.set_properties_sync({PROP_SWITCH: 0})
-            self._is_on     = False
-            self._available = True
-        except Exception as exc:
-            _LOGGER.error("Aigostar turn_off failed [%s]: %s", self._attr_unique_id, exc)
-            self._available = False
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        ok = await self.coordinator.async_set_device_properties(
+            self._iot_id,
+            {PROP_SWITCH: 0},
+        )
+        if not ok:
+            self._mark_offline_from_command()
+            return
+
+        self._last_command_mono = time.monotonic()
+        self._last_offline_mono = -1000.0
+        self._is_on = False
+        self._online = True
+        self.async_write_ha_state()

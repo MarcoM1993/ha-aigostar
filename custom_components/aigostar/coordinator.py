@@ -1,0 +1,311 @@
+"""DataUpdateCoordinator for Aigostar smart lights."""
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import timedelta
+import inspect
+import logging
+import time
+from typing import Any, TypeVar
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+
+from .alibaba_api import (
+    AlibabaIoTError,
+    full_login_sync,
+    get_device_properties_sync,
+    list_devices_sync,
+    refresh_iot_token_sync,
+    set_device_properties_sync,
+)
+from .const import (
+    DEVICE_STATUS_ONLINE,
+    DOMAIN,
+    IOT_ERR_DEVICE_OFFLINE,
+    IOT_ERR_REQUEST_REQUIRED,
+    IOT_ERR_UNAUTHORIZED,
+    SCAN_INTERVAL_SECONDS,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+T = TypeVar("T")
+
+AUTH_ERROR_CODES = {IOT_ERR_UNAUTHORIZED, IOT_ERR_REQUEST_REQUIRED}
+MAX_CONCURRENT_PROPERTY_POLLS = 4
+TOKEN_REFRESH_MARGIN_SECONDS = 1800
+
+
+@dataclass
+class AigostarDeviceData:
+    """Snapshot of a single Aigostar device from Alibaba Cloud IoT."""
+
+    iot_id: str
+    raw_device: dict[str, Any]
+    online: bool
+    properties: dict[str, Any] = field(default_factory=dict)
+    poll_started_mono: float = 0.0
+
+
+class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
+    """Centralized coordinator that tracks real online status and TSL properties."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        entry: ConfigEntry,
+        *,
+        email: str,
+        password: str,
+        app_key: str,
+        app_secret: str,
+        session: dict[str, Any],
+    ) -> None:
+        kwargs: dict[str, Any] = {
+            "name": DOMAIN,
+            "update_interval": timedelta(seconds=SCAN_INTERVAL_SECONDS),
+        }
+        if "config_entry" in inspect.signature(DataUpdateCoordinator.__init__).parameters:
+            kwargs["config_entry"] = entry
+
+        super().__init__(hass, _LOGGER, **kwargs)
+
+        self.entry = entry
+        self._email = email
+        self._password = password
+        self._app_key = app_key
+        self._app_secret = app_secret
+
+        self._iot_token: str = session["iotToken"]
+        self._refresh_token: str = session.get("refreshToken", "")
+        self._identity_id: str = session.get("identityId", "")
+        self._token_expire: int = int(session.get("iotTokenExpire", 7200))
+        self._token_created: float = time.time()
+        self._token_lock = asyncio.Lock()
+
+    # ------------------------------------------------------------------
+    # Token lifecycle
+    # ------------------------------------------------------------------
+
+    def _apply_session(self, session: dict[str, Any], *, keep_refresh_fallback: bool) -> str:
+        new_token = session["iotToken"]
+        self._iot_token = new_token
+        fallback_refresh = self._refresh_token if keep_refresh_fallback else ""
+        fallback_identity = self._identity_id if keep_refresh_fallback else ""
+        self._refresh_token = session.get("refreshToken", fallback_refresh)
+        self._identity_id = session.get("identityId", fallback_identity)
+        self._token_expire = int(session.get("iotTokenExpire", 7200))
+        self._token_created = time.time()
+        return new_token
+
+    async def _async_refresh_token_locked(self) -> str:
+        """Refresh iotToken or fall back to full login (must hold _token_lock)."""
+        try:
+            if self._refresh_token and self._identity_id:
+                new_session = await self.hass.async_add_executor_job(
+                    refresh_iot_token_sync,
+                    self._refresh_token,
+                    self._identity_id,
+                    self._app_key,
+                    self._app_secret,
+                )
+                token = self._apply_session(new_session, keep_refresh_fallback=True)
+                _LOGGER.info("Aigostar: iotToken refreshed successfully")
+                return token
+        except Exception as exc:
+            _LOGGER.warning(
+                "Aigostar: token refresh failed, retrying with full login: %s",
+                exc,
+            )
+
+        new_session = await self.hass.async_add_executor_job(
+            full_login_sync,
+            self._email,
+            self._password,
+            self._app_key,
+            self._app_secret,
+        )
+        token = self._apply_session(new_session, keep_refresh_fallback=False)
+        _LOGGER.info("Aigostar: iotToken obtained via re-login")
+        return token
+
+    async def _async_ensure_valid_token(self) -> None:
+        """Proactively renew iotToken before expiration."""
+        if time.time() - self._token_created < self._token_expire - TOKEN_REFRESH_MARGIN_SECONDS:
+            return
+        async with self._token_lock:
+            if time.time() - self._token_created < self._token_expire - TOKEN_REFRESH_MARGIN_SECONDS:
+                return
+            try:
+                await self._async_refresh_token_locked()
+            except Exception as exc:
+                _LOGGER.error("Aigostar: proactive token refresh failed: %s", exc)
+
+    async def _async_force_refresh_token(self, failed_token: str) -> str:
+        """Force token renewal after an authentication error from Alibaba IoT."""
+        async with self._token_lock:
+            if self._iot_token != failed_token:
+                return self._iot_token
+            return await self._async_refresh_token_locked()
+
+    async def _async_call_with_auth_retry(
+        self,
+        func: Callable[..., T],
+        *args: Any,
+    ) -> T:
+        """Run a sync IoT API call in the executor, refreshing iotToken once on auth errors."""
+        token = self._iot_token
+        try:
+            return await self.hass.async_add_executor_job(func, *args, token)
+        except AlibabaIoTError as exc:
+            if exc.code not in AUTH_ERROR_CODES:
+                raise
+            _LOGGER.info(
+                "Aigostar: auth error (code=%s), refreshing iotToken and retrying",
+                exc.code,
+            )
+            new_token = await self._async_force_refresh_token(failed_token=token)
+            return await self.hass.async_add_executor_job(func, *args, new_token)
+
+    # ------------------------------------------------------------------
+    # Polling
+    # ------------------------------------------------------------------
+
+    async def _async_fetch_online_properties(
+        self,
+        sem: asyncio.Semaphore,
+        iot_id: str,
+        prev_props: dict[str, Any],
+    ) -> tuple[str, bool, dict[str, Any]]:
+        """Fetch TSL properties for a device reported online by listBindingByAccount."""
+        async with sem:
+            try:
+                props = await self._async_call_with_auth_retry(
+                    get_device_properties_sync,
+                    iot_id,
+                    self._app_key,
+                    self._app_secret,
+                )
+                return iot_id, True, props
+            except AlibabaIoTError as exc:
+                if exc.code == IOT_ERR_DEVICE_OFFLINE:
+                    _LOGGER.debug("Aigostar [%s] went offline during poll (9201)", iot_id)
+                else:
+                    _LOGGER.warning("Aigostar [%s] update failed: %s", iot_id, exc)
+                return iot_id, False, prev_props
+            except Exception as exc:
+                _LOGGER.warning("Aigostar [%s] update failed: %s", iot_id, exc)
+                return iot_id, False, prev_props
+
+    async def _async_update_data(self) -> dict[str, AigostarDeviceData]:
+        """Fetch real online status for all devices, and TSL properties only for online ones."""
+        await self._async_ensure_valid_token()
+        poll_started = time.monotonic()
+
+        try:
+            devices = await self._async_call_with_auth_retry(
+                list_devices_sync,
+                self._app_key,
+                self._app_secret,
+            )
+        except Exception as exc:
+            raise UpdateFailed(f"Error communicating with Alibaba Cloud IoT: {exc}") from exc
+
+        prev_data: dict[str, AigostarDeviceData] = self.data or {}
+        sem = asyncio.Semaphore(MAX_CONCURRENT_PROPERTY_POLLS)
+
+        online_tasks = []
+        valid_devices: list[dict[str, Any]] = []
+
+        for dev in devices:
+            iot_id = dev.get("iotId")
+            if not iot_id:
+                continue
+            valid_devices.append(dev)
+            if dev.get("status") == DEVICE_STATUS_ONLINE:
+                prev_props = prev_data[iot_id].properties if iot_id in prev_data else {}
+                online_tasks.append(
+                    self._async_fetch_online_properties(sem, iot_id, prev_props)
+                )
+
+        fetched_map: dict[str, tuple[bool, dict[str, Any]]] = {}
+        if online_tasks:
+            results = await asyncio.gather(*online_tasks)
+            for iot_id, is_online, props in results:
+                fetched_map[iot_id] = (is_online, props)
+
+        new_data: dict[str, AigostarDeviceData] = {}
+        for dev in valid_devices:
+            iot_id = dev["iotId"]
+            nick = dev.get("nickName") or dev.get("deviceName") or iot_id[:12]
+            prev = prev_data.get(iot_id)
+
+            if iot_id in fetched_map:
+                is_online, props = fetched_map[iot_id]
+            else:
+                # Device is offline (e.g. wall switch / Sonoff cut power).
+                # Do NOT query /thing/properties/get because Alibaba returns cached shadow state.
+                is_online = False
+                props = prev.properties if prev else {}
+
+            if prev is not None and prev.online != is_online:
+                _LOGGER.debug(
+                    "Aigostar [%s] (%s) is now %s",
+                    iot_id,
+                    nick,
+                    "online" if is_online else "offline",
+                )
+
+            new_data[iot_id] = AigostarDeviceData(
+                iot_id=iot_id,
+                raw_device=dev,
+                online=is_online,
+                properties=props,
+                poll_started_mono=poll_started,
+            )
+
+        return new_data
+
+    # ------------------------------------------------------------------
+    # Commands
+    # ------------------------------------------------------------------
+
+    async def async_set_device_properties(
+        self,
+        iot_id: str,
+        items: dict[str, Any],
+    ) -> bool:
+        """Send TSL properties to a device. Returns False if the device is offline/unreachable."""
+        try:
+            await self._async_call_with_auth_retry(
+                set_device_properties_sync,
+                iot_id,
+                items,
+                self._app_key,
+                self._app_secret,
+            )
+            if self.data and iot_id in self.data:
+                self.data[iot_id].online = True
+            return True
+
+        except AlibabaIoTError as exc:
+            if exc.code == IOT_ERR_DEVICE_OFFLINE:
+                _LOGGER.debug(
+                    "Aigostar [%s] command ignored because device is offline (9201)",
+                    iot_id,
+                )
+            else:
+                _LOGGER.warning("Aigostar command failed [%s]: %s", iot_id, exc)
+            if self.data and iot_id in self.data:
+                self.data[iot_id].online = False
+            return False
+
+        except Exception as exc:
+            _LOGGER.warning("Aigostar command failed [%s]: %s", iot_id, exc)
+            if self.data and iot_id in self.data:
+                self.data[iot_id].online = False
+            return False

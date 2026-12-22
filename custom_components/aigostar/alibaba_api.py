@@ -369,8 +369,21 @@ def _call_sync(
 
     code = result.get("code", -1)
     if code != 200:
-        raise ValueError(f"Alibaba IoT error code={code}: {result}")
+        try:
+            code_int = int(code)
+        except (TypeError, ValueError):
+            code_int = -1
+        raise AlibabaIoTError(code_int, result)
     return result
+
+
+class AlibabaIoTError(ValueError):
+    """Error returned by the Alibaba Cloud IoT API Gateway."""
+
+    def __init__(self, code: int, result: dict[str, Any]) -> None:
+        self.code = code
+        self.result = result
+        super().__init__(f"Alibaba IoT error code={code}: {result}")
 
 
 # =====================================================================
@@ -556,6 +569,29 @@ def list_devices_sync(app_key: str, app_secret: str, iot_token: str) -> list[dic
     return result.get("data", {}).get("data", [])
 
 
+def get_device_properties_sync(
+    iot_id: str, app_key: str, app_secret: str, iot_token: str,
+) -> dict[str, Any]:
+    """Fetch cached TSL properties for a single device."""
+    result = _call_sync(
+        PATH_GET, {"iotId": iot_id},
+        app_key, app_secret, iot_token,
+    )
+    data = result.get("data", {})
+    return {k: v["value"] for k, v in data.items() if isinstance(v, dict) and "value" in v}
+
+
+def set_device_properties_sync(
+    iot_id: str, items: dict[str, Any], app_key: str, app_secret: str, iot_token: str,
+) -> None:
+    """Send TSL property updates to a physical device."""
+    _call_sync(
+        PATH_SET, {"iotId": iot_id, "items": items},
+        app_key, app_secret, iot_token,
+    )
+    _LOGGER.debug("SET OK [%s]: %s", iot_id, items)
+
+
 class AlibabaIoTClient:
     """Synchronous client for a single Alibaba Cloud IoT device."""
 
@@ -566,16 +602,11 @@ class AlibabaIoTClient:
         self.app_secret = app_secret
 
     def get_properties_sync(self) -> dict:
-        result = _call_sync(
-            PATH_GET, {"iotId": self.iot_id},
-            self.app_key, self.app_secret, self.iot_token,
+        return get_device_properties_sync(
+            self.iot_id, self.app_key, self.app_secret, self.iot_token,
         )
-        data = result.get("data", {})
-        return {k: v["value"] for k, v in data.items() if isinstance(v, dict) and "value" in v}
 
     def set_properties_sync(self, items: dict) -> None:
-        _call_sync(
-            PATH_SET, {"iotId": self.iot_id, "items": items},
-            self.app_key, self.app_secret, self.iot_token,
+        set_device_properties_sync(
+            self.iot_id, items, self.app_key, self.app_secret, self.iot_token,
         )
-        _LOGGER.debug("SET OK [%s]: %s", self.iot_id, items)
