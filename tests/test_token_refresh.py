@@ -89,6 +89,11 @@ class TokenCheckingCloud(FakeCloud):
             raise AlibabaIoTError(401, {"code": 401, "message": "request auth error."})
         return super()._list_devices(app_key, app_secret, iot_token)
 
+    def _refresh(self, refresh_token, identity_id, app_key, app_secret):
+        # Where FakeCloud fakes the token refresh itself, keep the real one:
+        # these tests check what it sends on the wire, through FakeSessionGateway.
+        return alibaba_api.refresh_iot_token_sync(refresh_token, identity_id, app_key, app_secret)
+
 
 class TestRefreshRequest(unittest.TestCase):
     """The checkOrRefreshSession call as it goes on the wire."""
