@@ -45,6 +45,9 @@ class FakeCloud:
         self.login_calls = 0
         # Fields a token refresh leaves out of its answer
         self.refresh_leaves_out: set[str] = set()
+        # The base_url (IoT gateway) of each call that carries the iotToken, in
+        # order; None for a call sent to the API client's default gateway
+        self.base_urls: list[str | None] = []
         self._stack: ExitStack | None = None
 
     def _new_session(self, iot_token: str, refresh_token: str) -> dict[str, Any]:
@@ -58,8 +61,9 @@ class FakeCloud:
             "identityId": "identity-1",
         }
 
-    def _refresh(self, refresh_token, identity_id, app_key, app_secret, **_kwargs):
+    def _refresh(self, refresh_token, identity_id, app_key, app_secret, base_url=None, **_kwargs):
         self.refresh_calls.append((refresh_token, identity_id))
+        self.base_urls.append(base_url)
         if self.refresh_error is not None:
             raise self.refresh_error
         n = len(self.refresh_calls)
@@ -73,17 +77,20 @@ class FakeCloud:
         n = self.login_calls
         return self._new_session(f"login-token-{n}", f"login-refresh-{n}")
 
-    def _list_devices(self, app_key, app_secret, iot_token):
+    def _list_devices(self, app_key, app_secret, iot_token, base_url=None):
+        self.base_urls.append(base_url)
         if self.valid_tokens is not None and iot_token not in self.valid_tokens:
             raise AlibabaIoTError(401, {"code": 401, "message": "request auth error."})
         return [dict(dev) for dev in self.devices]
 
-    def _get_props(self, iot_id, app_key, app_secret, iot_token):
+    def _get_props(self, iot_id, app_key, app_secret, iot_token, base_url=None):
+        self.base_urls.append(base_url)
         if iot_id in self.get_errors:
             raise self.get_errors[iot_id]
         return dict(self.props.get(iot_id, {}))
 
-    def _get_tsl(self, iot_id, app_key, app_secret, iot_token):
+    def _get_tsl(self, iot_id, app_key, app_secret, iot_token, base_url=None):
+        self.base_urls.append(base_url)
         self.tsl_calls.append(iot_id)
         product_key = next(
             (dev.get("productKey") for dev in self.devices if dev.get("iotId") == iot_id),
@@ -93,7 +100,8 @@ class FakeCloud:
             raise self.tsl_errors[product_key]
         return self.tsl_api_ver, self.tsl.get(product_key)
 
-    def _set_props(self, iot_id, items, app_key, app_secret, iot_token):
+    def _set_props(self, iot_id, items, app_key, app_secret, iot_token, base_url=None):
+        self.base_urls.append(base_url)
         if iot_id in self.set_errors:
             raise self.set_errors[iot_id]
         self.set_calls.append((iot_id, dict(items)))
