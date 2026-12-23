@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-Custom Home Assistant integration for Aigostar smart bulbs (TG7100C chipset), smart fans and smart kettles.
+Custom Home Assistant integration for Aigostar smart bulbs (TG7100C chipset), smart fans, smart kettles and smart air fryers (experimental).
 These bulbs use **Alibaba Cloud IoT** as their backend (not Tuya cloud, despite the Tuya-OEM chip).
 The integration communicates via the Alibaba Cloud IoT API Gateway using x-ca-signature authentication.
 
@@ -65,9 +65,26 @@ Kettles:
 | Target_temperature | int | 40-100 | Target temperature |
 | heatpreservation | bool | 0/1 | Keep warm |
 
+Air fryers (`categoryKey` "Airfryer", productKey a1MqVKrp9JA). **Experimental**: the TSL comes from the owner's report in issue #25, nothing has been tested on hardware here.
+
+| Property | Type | Range | Description |
+|----------|------|-------|-------------|
+| K | enum | 0/1/2 | Power: standby / setting / running |
+| M | enum | 1-11 | Program: default, cake, fries, shrimp, chicken leg, steak, pork chop, fish, keep warm, preheat, DIY |
+| W | int | 80-200, step 10 | Temperature (°C) |
+| T | int | 1-60 | Cook time (min) |
+| F | int | 0-30 | Flip reminder timer (min) |
+| Y | int | 0-960 | Delay start (min) |
+| E | enum | 0/225/226 | Error: ok / NTC open / NTC short (read-only) |
+| Z | bool | 0/1 | Flip food alert (read-only) |
+| G | bool | 0/1 | Lid open alert |
+| LocalTimer | array | — | Local timers: not exposed |
+
+The cooking switch (`switch.py`, unique_id suffix `cooking`) drives `K`: on sends 2 (running), off sends 0 (standby), and it is on only while `K` is 2 (1, "setting", shows as off). It starts the heating element remotely with the program/temperature/time the fryer has at that moment; README carries the warning. The other entities: select `program` (`M`), numbers `temperature`/`cook_time`/`flip_reminder`/`delay_start` (`W`/`T`/`F`/`Y`, the temperature rounded to the nearest 10 °C), enum sensors `status`/`error`/`flip_food`/`lid` (`K`/`E`/`Z`/`G`; a status or error code the TSL does not list shows as "other" with the raw code in the `code` attribute). A program code the TSL does not list makes the select unknown (its current option must be one of its options). A value that is not a number keeps the last state everywhere. Commands to the numbers are rounded to the step and clamped into the TSL range, but their readings are shown as reported, outside the range too (`clamp_readings=False`; the fan timer still clamps its readings), so the user sees the settings the fryer really has.
+
 ### Device types
 
-`devices.resolve_device_type()` decides each device's type in the coordinator, in this order: what the TSL properties prove (`LightSwitch` → light, which wins so a working light is never lost; `powerstate`+`windspeed` → fan; `HeatingSwitch`+`Target_temperature` → kettle; `powerstate`+`brightness`+`colorTemperature` → light, for lights with lower-camelCase properties, checked after the fan and the kettle); what the device already was in this session; gateway metadata (`devices.is_gateway()`: `nodeType` "GATEWAY" or `isEdgeGateway` true → `gateway`, a type no platform serves); the type of the fan/water_heater/light entity it already has in the entity registry (a device offline at restart keeps its type); `categoryKey`/`productName` (productName is localized, so it is only a hint for devices never seen before). Anything unrecognized stays a light. Only a type proved by properties is `type_confirmed`. Every platform goes through `entity.async_setup_device_entities()`: a device gets entities for its current type, and once its type is confirmed each platform removes the registry entries it owns for any other type (unique_id suffixes included) and builds the right ones. A guess never deletes anything.
+`devices.resolve_device_type()` decides each device's type in the coordinator, in this order: what the TSL properties prove (`LightSwitch` → light, which wins so a working light is never lost; `powerstate`+`windspeed` → fan; `HeatingSwitch`+`Target_temperature` → kettle; `K`+`M`+`W`+`T` → air fryer, four single-letter properties together; `powerstate`+`brightness`+`colorTemperature` → light, for lights with lower-camelCase properties, checked after the fan, the kettle and the air fryer); what the device already was in this session; gateway metadata (`devices.is_gateway()`: `nodeType` "GATEWAY" or `isEdgeGateway` true → `gateway`, a type no platform serves); the type of the fan/water_heater/light entity, or the air fryer's `cooking` switch, it already has in the entity registry (a device offline at restart keeps its type); `categoryKey` (`fan`, `airfryer`)/`productName` (productName is localized, so it is only a hint for devices never seen before). Anything unrecognized stays a light. Only a type proved by properties is `type_confirmed`. Every platform goes through `entity.async_setup_device_entities()`: a device gets entities for its current type, and once its type is confirmed each platform removes the registry entries it owns for any other type (unique_id suffixes included) and builds the right ones. A guess never deletes anything.
 
 Lower-camelCase lights: `powerstate` is the fan's switch too, and `powerstate`+`brightness` alone could be a fan with a display-brightness property, so `colorTemperature` is required as well (every lower-camelCase light seen so far reports it). A dimmable-only one stays a light through the metadata fallback, unconfirmed.
 
@@ -89,10 +106,12 @@ custom_components/aigostar/
 ├── fan.py           — FanEntity: on/off, speed, presets, swing
 ├── light.py         — LightEntity: brightness, color temperature, HS color (per-device capability from LightType, HSVColor fallback)
 ├── manifest.json    — HA integration metadata
-├── number.py        — NumberEntity: fan auto-off timer
+├── number.py        — NumberEntity: fan auto-off timer, air fryer temperature/cook time/flip reminder/delay start
+├── select.py        — SelectEntity: air fryer program
+├── sensor.py        — SensorEntity (enum): air fryer status, error, flip food and lid alerts
 ├── services.yaml    — sync_devices service definition
 ├── strings.json     — UI strings (English, canonical)
-├── switch.py        — SwitchEntity: kettle keep warm, fan key beep
+├── switch.py        — SwitchEntity: kettle keep warm, fan key beep, air fryer cooking
 ├── translations/    — en.json, it.json, fr.json, es.json, de.json
 └── water_heater.py  — WaterHeaterEntity: kettle boil on/off and temperatures
 ```

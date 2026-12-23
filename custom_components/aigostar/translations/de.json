@@ -44,6 +44,80 @@
     "number": {
       "auto_off_timer": {
         "name": "Automatische Abschaltung"
+      },
+      "cooking_temperature": {
+        "name": "Temperatur"
+      },
+      "cooking_time": {
+        "name": "Garzeit"
+      },
+      "flip_reminder": {
+        "name": "Erinnerung zum Wenden"
+      },
+      "delay_start": {
+        "name": "Startverzögerung"
+      }
+    },
+    "select": {
+      "program": {
+        "name": "Programm",
+        "state": {
+          "default": "Standard",
+          "cake": "Kuchen",
+          "fries": "Pommes",
+          "shrimp": "Garnelen",
+          "chicken_leg": "Hähnchenschenkel",
+          "steak": "Steak",
+          "pork_chop": "Schweinekotelett",
+          "fish": "Fisch",
+          "keep_warm": "Warmhalten",
+          "preheat": "Vorheizen",
+          "diy": "Benutzerdefiniert"
+        }
+      }
+    },
+    "sensor": {
+      "fryer_status": {
+        "name": "Status",
+        "state": {
+          "standby": "Standby",
+          "setting": "Wird eingestellt",
+          "running": "Garvorgang läuft",
+          "other": "Andere"
+        },
+        "state_attributes": {
+          "code": {
+            "name": "Statuscode"
+          }
+        }
+      },
+      "fryer_error": {
+        "name": "Fehler",
+        "state": {
+          "ok": "OK",
+          "ntc_open": "Temperaturfühler unterbrochen",
+          "ntc_short": "Kurzschluss am Temperaturfühler",
+          "other": "Anderer Fehler"
+        },
+        "state_attributes": {
+          "code": {
+            "name": "Fehlercode"
+          }
+        }
+      },
+      "flip_food": {
+        "name": "Gargut wenden",
+        "state": {
+          "idle": "Nicht nötig",
+          "flip": "Jetzt wenden"
+        }
+      },
+      "lid": {
+        "name": "Deckel",
+        "state": {
+          "closed": "Geschlossen",
+          "open": "Offen"
+        }
       }
     },
     "switch": {
@@ -52,6 +126,9 @@
       },
       "key_beep": {
         "name": "Tastenton"
+      },
+      "cooking": {
+        "name": "Garen"
       }
     }
   },

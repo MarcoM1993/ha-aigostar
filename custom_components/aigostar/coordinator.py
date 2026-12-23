@@ -32,11 +32,13 @@ from .alibaba_api import (
 from .const import (
     CONF_SESSION,
     DEVICE_STATUS_ONLINE,
+    DEVICE_TYPE_AIR_FRYER,
     DEVICE_TYPE_FAN,
     DEVICE_TYPE_GATEWAY,
     DEVICE_TYPE_KETTLE,
     DEVICE_TYPE_LIGHT,
     DOMAIN,
+    FRYER_COOKING_SUFFIX,
     IOT_ERR_DEVICE_OFFLINE,
     IOT_ERR_REQUEST_REQUIRED,
     IOT_ERR_UNAUTHORIZED,
@@ -417,15 +419,19 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
 
         A device offline when Home Assistant starts keeps the entities it had
         (a light stays a light, a fan a fan) instead of being guessed from its
-        metadata, which only decides for devices never seen before.
+        metadata, which only decides for devices never seen before. The air
+        fryer's main entity is its cooking switch, the only switch whose
+        unique_id has that suffix.
         """
         registry = er.async_get(self.hass)
-        for domain, device_type in (
-            ("fan", DEVICE_TYPE_FAN),
-            ("water_heater", DEVICE_TYPE_KETTLE),
-            ("light", DEVICE_TYPE_LIGHT),
+        for domain, suffix, device_type in (
+            ("fan", None, DEVICE_TYPE_FAN),
+            ("water_heater", None, DEVICE_TYPE_KETTLE),
+            ("switch", FRYER_COOKING_SUFFIX, DEVICE_TYPE_AIR_FRYER),
+            ("light", None, DEVICE_TYPE_LIGHT),
         ):
-            if registry.async_get_entity_id(domain, DOMAIN, iot_id) is not None:
+            unique_id = iot_id if suffix is None else f"{iot_id}_{suffix}"
+            if registry.async_get_entity_id(domain, DOMAIN, unique_id) is not None:
                 return device_type
         return None
 

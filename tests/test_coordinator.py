@@ -302,7 +302,7 @@ class TestAigostarIntegration(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(refresh_count, 1)
             self.assertEqual(
                 hass.config_entries.forwarded_platforms,
-                ["light", "fan", "number", "switch", "water_heater"],
+                ["light", "fan", "number", "select", "sensor", "switch", "water_heater"],
             )
 
             await hass.services.async_call(DOMAIN, "sync_devices")
