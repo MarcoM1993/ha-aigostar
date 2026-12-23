@@ -12,9 +12,9 @@ The integration communicates via the Alibaba Cloud IoT API Gateway using x-ca-si
 
 1. **UC Login** — `POST uc.aigostar.com/v1.0/connect/token` → access_token
 2. **UC Authorize** — `GET uc.aigostar.com/v1.0/connect/authorize` → authCode
-3. **Region Discovery** — `POST api.link.aliyun.com/living/account/region/get` → OA host
+3. **Region Discovery** — `POST api.link.aliyun.com/living/account/region/get` → OA host, and from its region id the IoT gateway (`iot_base_url_for_oa_host`)
 4. **OAuth Login** — `POST {oaHost}/api/prd/loginbyoauth.json` → sid (OA session)
-5. **IoT Session** — `POST eu-central-1.api-iot.aliyuncs.com/account/createSessionByAuthCode` → iotToken
+5. **IoT Session** — `POST {region}.api-iot.aliyuncs.com/account/createSessionByAuthCode` → iotToken (the session also carries the gateway as `apiBaseUrl`)
 
 ### API Authentication
 
@@ -99,7 +99,7 @@ custom_components/aigostar/
 - **Token refresh**: iotToken expires (default 7200s). Refreshed automatically before expiry (30m margin) or reactively on 401/20050 via `refreshToken` with full re-login fallback.
 - **Device sync**: New devices auto-detected every 30s by the coordinator. Immediate refresh via `aigostar.sync_devices` service.
 - **Polling interval**: 30 seconds (`SCAN_INTERVAL_SECONDS` in const.py).
-- **EU region**: All endpoints use eu-central-1. Region is resolved dynamically via the region API.
+- **Region**: a session exists only in the region that created it (error 26101), so every IoT call (device list, properties, TSL, token refresh) goes to the account's gateway, `{region}.api-iot.aliyuncs.com`. `full_login_sync` derives it from the region id in the OA host and returns it as `apiBaseUrl`; the coordinator keeps it (a refresh answer carries none) and binds it to every call. When no region id can be read it falls back to eu-central-1 with a warning, as when region discovery fails. Diagnostics report the gateway host as `iot_gateway`.
 - **OA login quirk**: `oauthPlateform` must be integer `23`, not string. Field name is intentionally misspelled (matches the API).
 
 ## Development Workflow

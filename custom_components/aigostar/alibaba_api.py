@@ -1,5 +1,5 @@
 """
-Alibaba Cloud IoT API client (eu-central-1) with x-ca-signature authentication.
+Alibaba Cloud IoT API client with x-ca-signature authentication.
 Includes full login flow: email + password -> iotToken.
 
 Login flow (reverse-engineered from the AigoSmart Android APK):
@@ -8,6 +8,10 @@ Login flow (reverse-engineered from the AigoSmart Android APK):
   3. POST api.link.aliyun.com/living/account/region/get -> oaApiGatewayEndpoint
   4. POST {oaHost}/api/prd/loginbyoauth.json        -> sid (OA session)
   5. POST api-iot/account/createSessionByAuthCode    -> iotToken + refreshToken
+
+Every IoT call after step 3 goes to the IoT gateway of the account's region,
+derived from the OA host: a session created in one region does not exist in
+another (error 26101).
 """
 from __future__ import annotations
 
@@ -16,6 +20,7 @@ import hashlib
 import hmac
 import json
 import logging
+import re
 import time
 import urllib.parse
 import urllib.request
@@ -28,7 +33,13 @@ from .const import IOT_ERR_REQUEST_REQUIRED, IOT_ERR_UNAUTHORIZED
 _LOGGER = logging.getLogger(__name__)
 
 # --- Alibaba Cloud IoT Gateway ---
+# Default gateway, used when the account's region cannot be derived at login.
+# Every call after login must go to the gateway of the account's own region:
+# full_login_sync returns it as apiBaseUrl.
 BASE_URL     = "https://eu-central-1.api-iot.aliyuncs.com"
+IOT_GATEWAY_URL_TEMPLATE = "https://{region}.api-iot.aliyuncs.com"
+# An Alibaba Cloud region id as it appears in a host name: eu-central-1, us-east-1, ap-southeast-1
+REGION_ID_RE = re.compile(r"[a-z]{2,}-[a-z]+-\d+")
 PATH_GET     = "/thing/properties/get"
 PATH_SET     = "/thing/properties/set"
 PATH_TSL     = "/thing/tsl/get"
@@ -431,6 +442,24 @@ def _resolve_oa_host_sync(auth_code: str, app_key: str, app_secret: str) -> str:
     return OA_HOST_FALLBACK
 
 
+def iot_base_url_for_oa_host(oa_host: str) -> str:
+    """Map an OA gateway host to the IoT gateway of the same region.
+
+    "living-account.us-east-1.aliyuncs.com" -> "https://us-east-1.api-iot.aliyuncs.com"
+
+    Only the region id is taken from the host, so the result is always an
+    Alibaba IoT gateway. BASE_URL (eu-central-1) when no region id is found.
+    """
+    host = str(oa_host or "").strip().lower()
+    for part in host.split("."):
+        if REGION_ID_RE.fullmatch(part):
+            return IOT_GATEWAY_URL_TEMPLATE.format(region=part)
+    _LOGGER.warning(
+        "Could not derive the IoT region from OA host %r: using %s", oa_host, BASE_URL,
+    )
+    return BASE_URL
+
+
 # =====================================================================
 #  Step 4: OAuth login -> OA session (sid)
 # =====================================================================
@@ -511,12 +540,15 @@ def _oa_login_sync(
 #  Step 5: OA session -> iotToken (via IoT API Gateway)
 # =====================================================================
 
-def _create_session_sync(sid: str, app_key: str, app_secret: str) -> dict:
+def _create_session_sync(
+    sid: str, app_key: str, app_secret: str, base_url: str | None = None,
+) -> dict:
     """Exchange OA session ID for iotToken via IoT API Gateway."""
     result = _call_sync(
         PATH_CREATE_SESSION,
         {"request": {"authCode": sid, "appKey": app_key, "accountType": "OA_SESSION"}},
         app_key, app_secret, iot_token=None, api_ver="1.0.4",
+        base_url=base_url,
     )
     data = result.get("data") or {}
     if not data or "iotToken" not in data:
@@ -534,7 +566,9 @@ def full_login_sync(
 ) -> dict:
     """
     Full login: email + password -> iotToken.
-    Returns dict with: iotToken, refreshToken, identityId, iotTokenExpire.
+    Returns dict with: iotToken, refreshToken, identityId, iotTokenExpire,
+    plus apiBaseUrl: the IoT gateway of the account's region, which every later
+    call must use.
     Raises NeedSecurityCodeError if email verification is required.
     """
     # Step 1: UC login
@@ -548,12 +582,15 @@ def full_login_sync(
 
     # Step 3: Region discovery -> OA host
     oa_host = _resolve_oa_host_sync(auth_code, app_key, app_secret)
+    base_url = iot_base_url_for_oa_host(oa_host)
+    _LOGGER.info("Aigostar IoT gateway for this account: %s", base_url)
 
     # Step 4: OAuth login -> sid (OA session)
     sid = _oa_login_sync(auth_code, oa_host, app_key, app_secret)
 
-    # Step 5: Create IoT session using sid
-    session = _create_session_sync(sid, app_key, app_secret)
+    # Step 5: Create IoT session using sid, in the account's region
+    session = _create_session_sync(sid, app_key, app_secret, base_url)
+    session["apiBaseUrl"] = base_url
     _LOGGER.info("Aigostar iotToken obtained (expires in %ss)", session.get("iotTokenExpire", "?"))
     return session
 
@@ -564,12 +601,14 @@ def full_login_sync(
 
 def refresh_iot_token_sync(
     refresh_token: str, identity_id: str, app_key: str, app_secret: str,
+    base_url: str | None = None,
 ) -> dict:
     """Renew the iotToken using the refreshToken."""
     result = _call_sync(
         PATH_REFRESH,
         {"refreshToken": refresh_token, "identityId": identity_id},
         app_key, app_secret, iot_token=None, api_ver="1.0.4",
+        base_url=base_url,
     )
     data = result.get("data") or {}
     if "iotToken" not in data:
@@ -582,12 +621,15 @@ def refresh_iot_token_sync(
 #  Device list & client
 # =====================================================================
 
-def list_devices_sync(app_key: str, app_secret: str, iot_token: str) -> list[dict]:
+def list_devices_sync(
+    app_key: str, app_secret: str, iot_token: str, base_url: str | None = None,
+) -> list[dict]:
     """List all devices bound to the account."""
     result = _call_sync(
         PATH_DEVICES,
         {"pageNo": 1, "pageSize": 100},
         app_key, app_secret, iot_token, api_ver="1.0.8",
+        base_url=base_url,
     )
     data = result.get("data") or {}
     devices = data.get("data") if isinstance(data, dict) else None
@@ -596,11 +638,13 @@ def list_devices_sync(app_key: str, app_secret: str, iot_token: str) -> list[dic
 
 def get_device_properties_sync(
     iot_id: str, app_key: str, app_secret: str, iot_token: str,
+    base_url: str | None = None,
 ) -> dict[str, Any]:
     """Fetch cached TSL properties for a single device."""
     result = _call_sync(
         PATH_GET, {"iotId": iot_id},
         app_key, app_secret, iot_token,
+        base_url=base_url,
     )
     data = result.get("data") or {}
     if not isinstance(data, dict):
@@ -610,17 +654,20 @@ def get_device_properties_sync(
 
 def set_device_properties_sync(
     iot_id: str, items: dict[str, Any], app_key: str, app_secret: str, iot_token: str,
+    base_url: str | None = None,
 ) -> None:
     """Send TSL property updates to a physical device."""
     _call_sync(
         PATH_SET, {"iotId": iot_id, "items": items},
         app_key, app_secret, iot_token,
+        base_url=base_url,
     )
     _LOGGER.debug("SET OK [%s]: %s", iot_id, items)
 
 
 def get_thing_tsl_sync(
     iot_id: str, app_key: str, app_secret: str, iot_token: str,
+    base_url: str | None = None,
 ) -> tuple[str, Any]:
     """Fetch the thing model (TSL) of a device's product: (apiVer that answered, TSL).
 
@@ -635,6 +682,7 @@ def get_thing_tsl_sync(
             result = _call_sync(
                 PATH_TSL, {"iotId": iot_id},
                 app_key, app_secret, iot_token, api_ver=api_ver,
+                base_url=base_url,
             )
         except AlibabaIoTError as exc:
             if exc.code in (IOT_ERR_UNAUTHORIZED, IOT_ERR_REQUEST_REQUIRED):

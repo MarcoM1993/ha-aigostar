@@ -5,6 +5,7 @@ import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
+import functools
 import inspect
 import logging
 import time
@@ -16,6 +17,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .alibaba_api import (
+    BASE_URL,
     AlibabaIoTError,
     full_login_sync,
     get_device_properties_sync,
@@ -95,9 +97,31 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
         self._identity_id: str = session.get("identityId", "")
         self._token_expire: int = int(session.get("iotTokenExpire", 7200))
         self._token_created: float = time.time()
+        # IoT gateway of the account's region, from the login; None keeps the
+        # API client's default gateway (eu-central-1)
+        self._api_base_url: str | None = session.get("apiBaseUrl") or None
         self._token_lock = asyncio.Lock()
         self._last_refresh_failure_mono: float | None = None
         self._last_refresh_error: Exception | None = None
+
+    # ------------------------------------------------------------------
+    # IoT gateway
+    # ------------------------------------------------------------------
+
+    @property
+    def api_base_url(self) -> str:
+        """The IoT gateway every call of this account goes to."""
+        return self._api_base_url or BASE_URL
+
+    def _on_account_gateway(self, func: Callable[..., T]) -> Callable[..., T]:
+        """func sent to the account's IoT gateway, when the login reported one.
+
+        A session exists only in the region that created it (error 26101), so
+        every call that carries the iotToken, its refresh included, must go there.
+        """
+        if self._api_base_url is None:
+            return func
+        return functools.partial(func, base_url=self._api_base_url)
 
     # ------------------------------------------------------------------
     # Token lifecycle
@@ -119,6 +143,8 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
         self._identity_id = session.get("identityId", fallback_identity)
         self._token_expire = int(session.get("iotTokenExpire", 7200))
         self._token_created = time.time()
+        # A refresh answer carries no gateway: the session stays where it is
+        self._api_base_url = session.get("apiBaseUrl") or self._api_base_url
         self._last_refresh_failure_mono = None
         self._last_refresh_error = None
         return new_token
@@ -129,7 +155,7 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
             if self._refresh_token and self._identity_id:
                 try:
                     new_session = await self.hass.async_add_executor_job(
-                        refresh_iot_token_sync,
+                        self._on_account_gateway(refresh_iot_token_sync),
                         self._refresh_token,
                         self._identity_id,
                         self._app_key,
@@ -194,7 +220,9 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
         """Run a sync IoT API call in the executor, refreshing iotToken once on auth errors."""
         token = self._iot_token
         try:
-            return await self.hass.async_add_executor_job(func, *args, token)
+            return await self.hass.async_add_executor_job(
+                self._on_account_gateway(func), *args, token
+            )
         except AlibabaIoTError as exc:
             if exc.code not in AUTH_ERROR_CODES:
                 raise
@@ -203,7 +231,10 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
                 exc.code,
             )
             new_token = await self._async_force_refresh_token(failed_token=token)
-            return await self.hass.async_add_executor_job(func, *args, new_token)
+            # After a re-login the gateway is the one that login reported
+            return await self.hass.async_add_executor_job(
+                self._on_account_gateway(func), *args, new_token
+            )
 
     # ------------------------------------------------------------------
     # Polling
