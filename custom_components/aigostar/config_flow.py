@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import time
 
 import voluptuous as vol
 
@@ -15,7 +16,8 @@ from .alibaba_api import (
     list_devices_sync,
     send_verification_code_sync,
 )
-from .const import APP_KEY, APP_SECRET, CONF_EMAIL, CONF_PASSWORD, DOMAIN
+from .const import APP_KEY, APP_SECRET, CONF_EMAIL, CONF_PASSWORD, CONF_SESSION, DOMAIN
+from .coordinator import session_to_store
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -127,5 +129,6 @@ class AigostarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
         return self.async_create_entry(
             title=f"Aigostar ({len(devices)} lights)",
-            data=user_input,
+            # The session is kept so that setup reuses it: no second login
+            data={**user_input, CONF_SESSION: session_to_store(session, time.time())},
         )

@@ -97,6 +97,7 @@ custom_components/aigostar/
 
 - **Online/offline detection**: `/thing/properties/get` returns Alibaba Cloud's cached TSL shadow even when a bulb has no mains power. `AigostarCoordinator` polls `/uc/listBindingByAccount` every 30s to check real `status == 1` (online) and only queries `/thing/properties/get` for online bulbs; unpowered bulbs stay `unavailable` and `code=9201` (`device offline`) marks them unavailable immediately.
 - **Token refresh**: iotToken expires (default 7200s). Refreshed automatically before expiry (30m margin) or reactively on 401/20050 via `refreshToken` with full re-login fallback.
+- **Stored session**: the session (`const.STORED_SESSION_KEYS` plus `issuedAt`) is kept in the config entry under `session`, written by the config flow and by the coordinator on every renewal. Setup reuses it instead of a full login (which can trigger `UC/NEED_SECURITY_CODE`); a refused token goes through the renewal above. A login refused during the first refresh raises `ConfigEntryAuthFailed`, as a login refused at setup does. A session field needed after a restart is added to `STORED_SESSION_KEYS`.
 - **Device sync**: New devices auto-detected every 30s by the coordinator. Immediate refresh via `aigostar.sync_devices` service.
 - **Polling interval**: 30 seconds (`SCAN_INTERVAL_SECONDS` in const.py).
 - **EU region**: All endpoints use eu-central-1. Region is resolved dynamically via the region API.
