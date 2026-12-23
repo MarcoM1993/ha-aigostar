@@ -144,9 +144,12 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
         self._token_lock = asyncio.Lock()
         self._last_refresh_failure_mono: float | None = None
         self._last_refresh_error: Exception | None = None
-        # The iotToken the last successful refresh issued (see
-        # _async_call_with_auth_retry: refused right away, it means a full login)
+        # The iotToken the last successful refresh issued, and whether the
+        # device list refused a token a refresh had just issued at the last
+        # poll (see _async_call_with_auth_retry: refused at two polls in a row,
+        # it means a full login)
         self._refreshed_token: str | None = None
+        self._refreshed_token_refused = False
         self._async_store_session()
 
     # ------------------------------------------------------------------
@@ -303,12 +306,17 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
     ) -> T:
         """Run a sync IoT API call in the executor, refreshing iotToken once on auth errors.
 
-        With relogin_if_refresh_refused (the device list), a call refused again
-        right after a successful refresh goes on with one full login and a last
-        try: the cloud answered the refresh but does not take its token, so
-        refreshing at every poll would never recover. Per-device calls do not
-        do this: they can be refused while the session is good (issue #27),
-        and a login would then run at every poll and change nothing.
+        With relogin_if_refresh_refused (the device list), a token a refresh has
+        just issued and the list refuses ends in one full login and a last try,
+        when the list refuses it again at the next poll: the cloud answered the
+        refresh but does not take its token, so refreshing at every poll would
+        never recover. Waiting for the next poll spares a login (the one call
+        that can ask for a verification code) when the refusal was a passing
+        one. At the first refresh the login runs at once: a failed setup builds
+        a new coordinator, which would refresh again and never log in.
+        Per-device calls never log in: they can be refused while the session is
+        good (issue #27), and a login would then run at every poll and change
+        nothing.
         """
         token = self._iot_token
         try:
@@ -318,6 +326,14 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
         except AlibabaIoTError as exc:
             if exc.code not in AUTH_ERROR_CODES:
                 raise
+            if (
+                relogin_if_refresh_refused
+                and self._refreshed_token_refused
+                and self._iot_token == self._refreshed_token
+            ):
+                # Refused at the last poll right after its refresh, and the
+                # current token still comes from a refresh: log in now
+                return await self._async_relogin_and_retry(func, args, token, exc.code)
             _LOGGER.info(
                 "Aigostar: auth error (code=%s), refreshing iotToken and retrying",
                 exc.code,
@@ -338,7 +354,17 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
                     # too: no login at every poll, wait for the cooldown
                     self._start_refresh_cooldown(new_token, retry_exc)
                     raise
-                return await self._async_relogin_and_retry(func, args, new_token, retry_exc.code)
+                if self.data is None:
+                    return await self._async_relogin_and_retry(
+                        func, args, new_token, retry_exc.code
+                    )
+                _LOGGER.warning(
+                    "Aigostar: the cloud refused the iotToken a refresh has just issued "
+                    "(code=%s); logging in at the next poll if it is refused again",
+                    retry_exc.code,
+                )
+                self._refreshed_token_refused = True
+                raise
 
     async def _async_relogin_and_retry(
         self,
@@ -419,13 +445,16 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
 
         try:
             # The device list is the call that proves the session: if even a
-            # freshly refreshed token is refused here, it ends in a full login
+            # freshly refreshed token is refused here at two polls in a row (at
+            # once at the first refresh), it ends in a full login
             devices = await self._async_call_with_auth_retry(
                 list_devices_sync,
                 self._app_key,
                 self._app_secret,
                 relogin_if_refresh_refused=True,
             )
+            # The list took the token: a refusal at an earlier poll was a passing one
+            self._refreshed_token_refused = False
         except (AigostarAuthError, NeedSecurityCodeError) as exc:
             if self.data is None:
                 # First refresh, at setup: the stored session was refused and so

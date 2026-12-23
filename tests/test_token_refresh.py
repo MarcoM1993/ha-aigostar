@@ -237,10 +237,19 @@ class TestRefreshedTokenRefused(unittest.IsolatedAsyncioTestCase):
     def _end_the_cooldown(self, coordinator) -> None:
         coordinator._last_refresh_failure_mono -= TOKEN_REFRESH_FAILURE_COOLDOWN_SECONDS
 
-    async def test_one_full_login_then_the_poll_succeeds(self) -> None:
+    async def test_refused_at_two_polls_in_a_row_means_one_login(self) -> None:
         _, _, coordinator = await async_setup_coordinator()
         self._drop_the_session()
 
+        # First poll: the refreshed token is refused, no login yet
+        with self.assertRaises(UpdateFailed):
+            await coordinator.async_refresh()
+        self.assertEqual(self.cloud.refresh_calls, [("r", "i")])
+        self.assertEqual(self.cloud.login_calls, 0)
+        self.assertEqual(coordinator._iot_token, "refreshed-token-1")
+
+        # Next poll: refused again, so one login (no second refresh), and the
+        # poll succeeds
         await coordinator.async_refresh()
 
         self.assertEqual(self.cloud.refresh_calls, [("r", "i")])
@@ -262,6 +271,9 @@ class TestRefreshedTokenRefused(unittest.IsolatedAsyncioTestCase):
 
         with self.assertRaises(UpdateFailed):
             await coordinator.async_refresh()
+        self.assertEqual(self.cloud.login_calls, 0)
+        with self.assertRaises(UpdateFailed):
+            await coordinator.async_refresh()
         self.assertEqual(len(self.cloud.refresh_calls), 1)
         self.assertEqual(self.cloud.login_calls, 1)
         self.assertFalse(coordinator.last_update_success)
@@ -275,11 +287,12 @@ class TestRefreshedTokenRefused(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.cloud.refresh_calls), 1)
         self.assertEqual(self.cloud.login_calls, 1)
 
-        # After the cooldown the renewal runs again and recovers, without a reload
+        # After the cooldown the login runs again (the refreshed token is still
+        # the current one, refused) and recovers, without a reload
         self.cloud.login_error = None
         self._end_the_cooldown(coordinator)
         await coordinator.async_refresh()
-        self.assertEqual(len(self.cloud.refresh_calls), 2)
+        self.assertEqual(len(self.cloud.refresh_calls), 1)
         self.assertEqual(self.cloud.login_calls, 2)
         self.assertEqual(coordinator._iot_token, "login-token-2")
         self.assertTrue(coordinator.last_update_success)
@@ -294,13 +307,18 @@ class TestRefreshedTokenRefused(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.cloud.refresh_calls), 1)
         self.assertEqual(self.cloud.login_calls, 1)
 
-        # While running, the poll fails and the cooldown holds the next ones
+        # While running, the login comes at the second poll, the poll fails,
+        # and the cooldown holds the next ones
         self.cloud.valid_tokens = {"tok"}
         self.cloud.login_error = None
         _, _, coordinator = await async_setup_coordinator()
         self._drop_the_session()
         self.cloud.login_error = NeedSecurityCodeError("code needed")
-        for _ in range(2):
+        with self.assertRaises(UpdateFailed):
+            await coordinator.async_refresh()
+        self.assertEqual(len(self.cloud.refresh_calls), 2)
+        self.assertEqual(self.cloud.login_calls, 1)
+        for _ in range(3):
             with self.assertRaises(UpdateFailed):
                 await coordinator.async_refresh()
         self.assertEqual(len(self.cloud.refresh_calls), 2)
@@ -310,14 +328,23 @@ class TestRefreshedTokenRefused(unittest.IsolatedAsyncioTestCase):
         _, _, coordinator = await async_setup_coordinator(YieldingHass())
         self._drop_the_session()
 
-        results = await asyncio.gather(*(
-            coordinator._async_call_with_auth_retry(
-                coordinator_module.list_devices_sync, "k", "s",
-                relogin_if_refresh_refused=True,
-            )
-            for _ in range(3)
-        ))
+        def three_lists():
+            return asyncio.gather(*(
+                coordinator._async_call_with_auth_retry(
+                    coordinator_module.list_devices_sync, "k", "s",
+                    relogin_if_refresh_refused=True,
+                )
+                for _ in range(3)
+            ), return_exceptions=True)
 
+        # First poll: one refresh for all three, its token refused, no login
+        results = await three_lists()
+        self.assertTrue(all(isinstance(result, AlibabaIoTError) for result in results))
+        self.assertEqual(len(self.cloud.refresh_calls), 1)
+        self.assertEqual(self.cloud.login_calls, 0)
+
+        # Next poll: refused again, one login for all three
+        results = await three_lists()
         self.assertEqual([len(devices) for devices in results], [1, 1, 1])
         self.assertEqual(len(self.cloud.refresh_calls), 1)
         self.assertEqual(self.cloud.login_calls, 1)
@@ -366,9 +393,10 @@ class TestRefreshedTokenRefused(unittest.IsolatedAsyncioTestCase):
         self._drop_the_session()
         self.cloud.login_tokens_work = False
 
-        # One login, one last try, no loop
-        with self.assertRaises(UpdateFailed):
-            await coordinator.async_refresh()
+        # A refresh at the first poll, one login and one last try at the next
+        for _ in range(2):
+            with self.assertRaises(UpdateFailed):
+                await coordinator.async_refresh()
         self.assertEqual(len(self.cloud.refresh_calls), 1)
         self.assertEqual(self.cloud.login_calls, 1)
 
@@ -379,11 +407,47 @@ class TestRefreshedTokenRefused(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.cloud.refresh_calls), 1)
         self.assertEqual(self.cloud.login_calls, 1)
 
+        # After the cooldown: the login's token is refused, so a refresh, then
+        # its token refused again at the next poll, so a login
         self._end_the_cooldown(coordinator)
-        with self.assertRaises(UpdateFailed):
-            await coordinator.async_refresh()
+        for _ in range(2):
+            with self.assertRaises(UpdateFailed):
+                await coordinator.async_refresh()
         self.assertEqual(len(self.cloud.refresh_calls), 2)
         self.assertEqual(self.cloud.login_calls, 2)
+
+    async def test_a_passing_refusal_of_a_refreshed_token_costs_no_login(self) -> None:
+        _, _, coordinator = await async_setup_coordinator()
+        self._drop_the_session()
+
+        with self.assertRaises(UpdateFailed):
+            await coordinator.async_refresh()
+        self.assertEqual(coordinator._iot_token, "refreshed-token-1")
+
+        # The cloud takes the refreshed token at the next poll: no login
+        self.cloud.valid_tokens.add("refreshed-token-1")
+        await coordinator.async_refresh()
+        self.assertTrue(coordinator.last_update_success)
+        self.assertEqual(self.cloud.login_calls, 0)
+        self.assertFalse(coordinator._refreshed_token_refused)
+
+        # Later the same token is refused (expired): a refresh, not a login
+        self.cloud.valid_tokens.discard("refreshed-token-1")
+        self.cloud.refreshed_tokens_work = True
+        await coordinator.async_refresh()
+        self.assertTrue(coordinator.last_update_success)
+        self.assertEqual(len(self.cloud.refresh_calls), 2)
+        self.assertEqual(self.cloud.login_calls, 0)
+
+    async def test_at_setup_a_refused_refreshed_token_means_a_login_at_once(self) -> None:
+        # A failed setup builds a new coordinator, which would only refresh
+        # again: the first refresh logs in straight away
+        self._drop_the_session()
+        _, _, coordinator = await async_setup_coordinator()
+        self.assertEqual(len(self.cloud.refresh_calls), 1)
+        self.assertEqual(self.cloud.login_calls, 1)
+        self.assertEqual(coordinator._iot_token, "login-token-1")
+        self.assertTrue(coordinator.last_update_success)
 
     async def test_per_device_refusals_never_log_in(self) -> None:
         # Issue #27: the device list takes the token, every per-device call
