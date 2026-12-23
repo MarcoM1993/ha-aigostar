@@ -24,6 +24,7 @@ from custom_components.aigostar.const import (  # noqa: E402
     CONF_PASSWORD,
     CONF_SESSION,
     DOMAIN,
+    SESSION_FROM_CONFIG_FLOW,
     STORED_SESSION_KEYS,
 )
 from custom_components.aigostar.coordinator import AigostarCoordinator  # noqa: E402
@@ -287,6 +288,7 @@ class TestConfigFlowSession(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(stored["iotToken"], "flow-token")
         self.assertEqual(stored["refreshToken"], "flow-refresh")
         self.assertNotIn("refreshTokenExpire", stored)
+        self.assertIs(stored[SESSION_FROM_CONFIG_FLOW], True)
 
         with cloud:
             cloud.valid_tokens = {"flow-token"}
@@ -294,6 +296,9 @@ class TestConfigFlowSession(unittest.IsolatedAsyncioTestCase):
             _, coordinator = await _setup(entry)
         self.assertEqual(cloud.login_calls, 0)
         self.assertEqual(coordinator._iot_token, "flow-token")
+        # Only the setup right after the flow sees the flow's mark
+        self.assertNotIn(SESSION_FROM_CONFIG_FLOW, entry.data[CONF_SESSION])
+        self.assertEqual(entry.data[CONF_SESSION]["iotToken"], "flow-token")
 
 
 if __name__ == "__main__":

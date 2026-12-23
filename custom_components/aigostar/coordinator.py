@@ -43,6 +43,7 @@ from .const import (
     IOT_ERR_REQUEST_REQUIRED,
     IOT_ERR_UNAUTHORIZED,
     SCAN_INTERVAL_SECONDS,
+    SESSION_FROM_CONFIG_FLOW,
     SESSION_ISSUED_AT,
     SESSION_REGION_FALLBACK,
     STORED_SESSION_KEYS,
@@ -74,11 +75,15 @@ def stored_session(data: Mapping[str, Any]) -> dict[str, Any] | None:
     issued_at = session.get(SESSION_ISSUED_AT)
     if isinstance(issued_at, bool) or not isinstance(issued_at, (int, float)):
         return None
-    if session.get(SESSION_REGION_FALLBACK):
+    session = dict(session)
+    # The config flow has just created it and listed the devices with it: the
+    # setup that follows reuses it, and the coordinator stores it without the mark
+    from_config_flow = session.pop(SESSION_FROM_CONFIG_FLOW, False)
+    if session.get(SESSION_REGION_FALLBACK) and not from_config_flow:
         # Created on the fallback gateway of a failed region discovery: a new
         # login retries the discovery instead of keeping that gateway for good
         return None
-    return dict(session)
+    return session
 
 
 @dataclass
