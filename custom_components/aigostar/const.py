@@ -15,6 +15,26 @@ APP_SECRET = "41fd4a1eb18fa7ace5e2abbbe3867f93"
 # Config entry keys
 CONF_EMAIL       = "email"
 CONF_PASSWORD    = "password"
+# The cloud session, kept so that a restart reuses it instead of a full login
+# (which can ask for an email verification code). Written back on every renewal.
+CONF_SESSION     = "session"
+
+# Set by full_login_sync, not a cloud field: the session's gateway is the
+# eu-central-1 fallback because region discovery failed. Setup does not reuse
+# such a session, so the next start logs in again and retries the discovery.
+SESSION_REGION_FALLBACK = "regionFallback"
+
+# Session fields kept in the config entry, named as the cloud names them. A
+# field the integration needs again after a restart is added here.
+# apiBaseUrl is the IoT gateway the session was created on (full_login_sync):
+# the session exists only there (error 26101). A session stored without it was
+# created on eu-central-1, the API client's default gateway.
+STORED_SESSION_KEYS = (
+    "iotToken", "refreshToken", "identityId", "iotTokenExpire", "apiBaseUrl",
+    SESSION_REGION_FALLBACK,
+)
+# Kept with them, not a cloud field: when the iotToken was obtained (Unix time)
+SESSION_ISSUED_AT = "issuedAt"
 
 # TSL properties for Aigostar TG7100C (captured via /thing/tsl/get)
 PROP_SWITCH     = "LightSwitch"       # bool  0=off 1=on
@@ -23,6 +43,22 @@ PROP_COLOR_TEMP = "ColorTemperature"  # int   0-100 (0=warm 2700K, 100=cool 6500
 PROP_LIGHT_MODE = "LightMode"         # enum  0=white 1=color(RGB)
 PROP_HSV_COLOR  = "HSVColor"          # struct {Hue:0-360, Saturation:0-100, Value:1-100}
 PROP_LIGHT_TYPE = "LightType"         # enum  0=C 1=CW 2=RGB 3=RGBC 4=RGBCW (what the bulb is)
+
+# The same roles in lower camelCase, used by Bluetooth Mesh lights behind the
+# Smart Mesh Gw (netType NET_BT, e.g. the "Downlight RGB CCT" a1uh0UxUu3Z) and
+# by some Wi-Fi bulbs (the "A60 RGB CCT" a1tgw5jbxTS). Same ranges as above.
+# The downlight's TSL keeps HSVColor and LightMode for colour; its lower-case
+# "mode" is a scene selector (spring, rainbow, strobe...), never written.
+PROP_SWITCH_LC     = "powerstate"        # bool  0=off 1=on
+PROP_BRIGHTNESS_LC = "brightness"        # int   1-100 (the downlight declares step 25)
+PROP_COLOR_TEMP_LC = "colorTemperature"  # int   0-100
+NET_TYPE_BT        = "NET_BT"            # netType of a Bluetooth Mesh device
+
+# Products that can do colour whatever they have reported so far. The mesh
+# "Downlight RGB CCT" (a1uh0UxUu3Z) has HSVColor and LightMode but no LightType
+# in its TSL (read on real hardware, Toshiuk's fork), so one only ever used in
+# white mode would never prove colour from its shadow.
+COLOR_PRODUCT_KEYS = frozenset({"a1uh0UxUu3Z"})
 
 # LightMode values
 LIGHT_MODE_WHITE = 0

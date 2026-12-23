@@ -12,7 +12,7 @@ Control your Aigostar devices directly from Home Assistant — no local flashing
 - **Automatic device discovery** — all devices linked to your AigoSmart account are added automatically
 - **Periodic device sync** — new devices added via the AigoSmart app are detected every 30 seconds
 - **Manual sync service** — `aigostar.sync_devices` to force device re-discovery
-- **Automatic token refresh** — iotToken is renewed before expiration
+- **Automatic token refresh** — iotToken is renewed before expiration, and the session is kept across restarts so Home Assistant does not log in again at every start
 - **Brightness control** (1–100%)
 - **Color temperature** (2700K warm – 6500K cool)
 - **RGB color** (hue/saturation) on color-capable bulbs — detected per device from the bulb's `LightType`, so white-only bulbs keep a plain brightness/temperature UI
@@ -28,6 +28,8 @@ Control your Aigostar devices directly from Home Assistant — no local flashing
 |--------|---------|----------|-------------------------|--------|
 | Aigostar smart bulb, white/CCT (E27/E14/GU10) | TG7100C (Bouffalo Lab) | AigoSmart | `light` | Tested |
 | Aigostar smart bulb, RGBCCT (E27/E14/GU10) | TG7100C (Bouffalo Lab) | AigoSmart | `light` with color | Experimental |
+| Aigostar Bluetooth Mesh lights behind the Smart Mesh Gw (e.g. Downlight RGB CCT, `productKey a1uh0UxUu3Z`) | — | AigoSmart, via the gateway | `light` with color | Experimental |
+| Aigostar A60 RGB CCT Wi-Fi bulb (`productKey a1tgw5jbxTS`) | — | AigoSmart | `light` | Experimental |
 | Aigostar smart tower fan (`productKey a1mZFNZz7pq`) | — | AigoSmart | `fan`, `number`, `switch` | Experimental |
 | Aigostar smart kettle (1.7 L, 2200 W) | — | AigoSmart | `water_heater`, `switch` | Experimental |
 | Aigostar smart air fryer (`productKey a1MqVKrp9JA`, 7 L) | — | AigoSmart | `switch`, `select`, `number`, `sensor` | Experimental, untested |
@@ -36,13 +38,19 @@ The device type is detected from the properties each device reports (and, until 
 
 > Other Aigostar smart devices using the AigoSmart app may work but have not been tested. If yours is not recognized, open an issue and attach the integration's diagnostics (see [Reporting a device or a problem](#reporting-a-device-or-a-problem)).
 
-Gateways (such as the "Smart Mesh Gw") get no entities: a device whose account data marks it as a gateway is skipped unless it reports the properties of a light, fan, kettle or air fryer. Earlier versions created a light entity for it. That entity is not deleted automatically: Home Assistant shows it as no longer provided by the integration, and you can delete it from **Settings** → **Devices & services** → **Entities**. Devices behind a mesh gateway (such as Bluetooth mesh downlights) are not supported yet.
+Gateways (such as the "Smart Mesh Gw") get no entities: a device whose account data marks it as a gateway is skipped unless it reports the properties of a light, fan, kettle or air fryer. Earlier versions created a light entity for it. That entity is not deleted automatically: Home Assistant shows it as no longer provided by the integration, and you can delete it from **Settings** → **Devices & services** → **Entities**. The lights behind a mesh gateway are supported, see [Lights with lower-camelCase properties](#lights-with-lower-camelcase-properties).
 
 ### RGB bulbs
 
 RGBCCT bulbs are driven through the `HSVColor` property. A bulb offers the color wheel once it reports a `LightType` (0 C, 1 CW, 2 RGB, 3 RGBC, 4 RGBCW) of RGB, RGBC or RGBCW, even if it has only ever been used in white mode, or once it reports a readable `HSVColor`. Once offered, the color wheel stays. A bulb that reports neither (no `LightType`, and only ever used in white mode) may need one color change from the AigoSmart app before Home Assistant sees it as color-capable.
 
 Every bulb keeps the color temperature control, whatever its `LightType`: no C (single white) or RGB-only bulb has been tested yet.
+
+### Lights with lower-camelCase properties
+
+Bluetooth Mesh lights behind the Smart Mesh Gw (`netType` `NET_BT`) and some Wi-Fi bulbs, such as the A60 RGB CCT, name their properties `powerstate`, `brightness` and `colorTemperature` instead of `LightSwitch`, `Brightness` and `ColorTemperature`. Each light uses the names it reports; until it has reported any, a Bluetooth Mesh light is assumed to use the lower-camelCase ones. Color works as on the RGB bulbs, through `HSVColor` and `LightMode`, which the mesh downlights share. Their `mode` property starts scenes (spring, rainbow, strobe...) and is never written. The Downlight RGB CCT reports no `LightType`, so it is recognized as color-capable from its product key, even if it has only ever been used in white mode.
+
+These lights have not been tested on real hardware by the maintainer yet. If one does not respond, open an issue and attach the diagnostics.
 
 ### Fans
 
@@ -140,9 +148,11 @@ The integration uses the same 5-step login flow as the AigoSmart Android app (re
 
 1. **UC Login** — authenticate with email/password on Aigostar User Center
 2. **UC Authorize** — obtain an authorization code
-3. **Region Discovery** — resolve the correct EU OAuth API gateway
+3. **Region Discovery** — resolve the account's region: its OAuth gateway and the IoT gateway every later call goes to
 4. **OAuth Login** — exchange the authCode for an OA session ID
 5. **IoT Session** — exchange the session ID for an iotToken
+
+The session is kept in the integration's configuration and reused when Home Assistant restarts. When the cloud no longer accepts it, the integration renews it with the refresh token, and runs the full login again only if that fails too. A full login can make the server ask for an email verification code, so fewer logins mean fewer codes.
 
 Device control is performed via the same API gateway used by the AigoSmart app.
 

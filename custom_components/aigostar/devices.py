@@ -15,6 +15,8 @@ from .const import (
     DEVICE_TYPE_LIGHT,
     KETTLE_NAME_HINTS,
     NODE_TYPE_GATEWAY,
+    PROP_BRIGHTNESS_LC,
+    PROP_COLOR_TEMP_LC,
     PROP_FAN_POWER,
     PROP_FAN_SPEED,
     PROP_FRYER_POWER,
@@ -24,23 +26,34 @@ from .const import (
     PROP_KETTLE_HEATING,
     PROP_KETTLE_TARGET,
     PROP_SWITCH,
+    PROP_SWITCH_LC,
 )
 
 # Property sets that identify a device type. A bulb reports LightSwitch; the
 # fan, kettle and air fryer TSLs have no LightSwitch. The air fryer's
 # properties are single letters, so it takes four of them together: power,
-# program, temperature and cook time.
+# program, temperature and cook time. A light with lower-camelCase
+# identifiers (Bluetooth Mesh, some Wi-Fi bulbs) reports powerstate, brightness
+# and colorTemperature instead. powerstate is the fan's switch too, and
+# powerstate with brightness could be a fan with a display-brightness setting,
+# so colorTemperature is required as well: every lower-camelCase light seen so
+# far reports it. A dimmable-only one stays a light through the metadata, just
+# unconfirmed.
 FAN_SIGNATURE = frozenset({PROP_FAN_POWER, PROP_FAN_SPEED})
 KETTLE_SIGNATURE = frozenset({PROP_KETTLE_HEATING, PROP_KETTLE_TARGET})
 AIR_FRYER_SIGNATURE = frozenset(
     {PROP_FRYER_POWER, PROP_FRYER_PROGRAM, PROP_FRYER_TEMP, PROP_FRYER_TIME}
 )
+LIGHT_LC_SIGNATURE = frozenset({PROP_SWITCH_LC, PROP_BRIGHTNESS_LC, PROP_COLOR_TEMP_LC})
 
 
 def device_type_from_properties(properties: dict[str, Any]) -> str | None:
     """Return the device type the TSL properties prove, or None.
 
     LightSwitch wins, so a device that works as a light today keeps its light.
+    A lower-camelCase light (powerstate, brightness and colorTemperature) comes
+    after the fan, the kettle and the air fryer, so a device of those types that
+    also reports them keeps its type.
     """
     keys = set(properties or ())
     if PROP_SWITCH in keys:
@@ -51,6 +64,8 @@ def device_type_from_properties(properties: dict[str, Any]) -> str | None:
         return DEVICE_TYPE_KETTLE
     if AIR_FRYER_SIGNATURE <= keys:
         return DEVICE_TYPE_AIR_FRYER
+    if LIGHT_LC_SIGNATURE <= keys:
+        return DEVICE_TYPE_LIGHT
     return None
 
 
