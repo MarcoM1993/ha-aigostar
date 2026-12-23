@@ -308,6 +308,8 @@ class AigostarLight(AigostarEntity, LightEntity):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         items: dict[str, Any] = {PROP_SWITCH: 1}
+        # Sent in order; the first one that fails stops the rest
+        requests: list[dict[str, Any]] = [items]
         new_brightness: int | None = None
         new_color_temp_k: int | None = None
         new_hs: tuple[float, float] | None = None
@@ -323,9 +325,18 @@ class AigostarLight(AigostarEntity, LightEntity):
             items[PROP_COLOR_TEMP] = self._kelvin_to_aigo(new_color_temp_k)
             items[PROP_LIGHT_MODE] = LIGHT_MODE_WHITE
             if new_brightness is not None or self.color_mode == ColorMode.HS:
-                # Leaving colour mode: white mode has its own Brightness, so
-                # carry over the brightness HA is showing.
-                items[PROP_BRIGHTNESS] = self._ha_to_aigo_brightness(target_brightness)
+                # White mode has its own Brightness: send the requested one or,
+                # when leaving colour mode, the brightness HA is showing. It goes
+                # in a second request, once the bulb is white: firmware has been
+                # reported to drop properties when Brightness shares a request
+                # with LightMode, and each request alone has a shape tested on
+                # RGBCCT bulbs.
+                requests.append(
+                    {
+                        PROP_SWITCH: 1,
+                        PROP_BRIGHTNESS: self._ha_to_aigo_brightness(target_brightness),
+                    }
+                )
 
         elif ATTR_HS_COLOR in kwargs and self._supports_hs:
             hue, saturation = kwargs[ATTR_HS_COLOR]
@@ -341,8 +352,9 @@ class AigostarLight(AigostarEntity, LightEntity):
             else:
                 items[PROP_BRIGHTNESS] = self._ha_to_aigo_brightness(new_brightness)
 
-        if not await self._async_send(items):
-            return
+        for request in requests:
+            if not await self._async_send(request):
+                return
 
         self._is_on = True
         if new_brightness is not None:

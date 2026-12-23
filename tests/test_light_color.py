@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 
-from tests.fake_cloud import FakeCloud, async_setup_coordinator, async_setup_platform
+from tests.fake_cloud import COORDINATOR, FakeCloud, async_setup_coordinator, async_setup_platform
 
+from custom_components.aigostar.alibaba_api import AlibabaIoTError  # noqa: E402
 from custom_components.aigostar.const import (  # noqa: E402
     DEVICE_TYPE_FAN,
     DEVICE_TYPE_KETTLE,
@@ -210,16 +212,15 @@ class TestLightColor(unittest.IsolatedAsyncioTestCase):
                 }),
             )
 
-            # Leaving colour mode carries the shown brightness over to white mode
+            # Leaving colour mode carries the shown brightness over to white mode,
+            # in a second request once the bulb is white
             await rgb.async_turn_on(color_temp_kelvin=3500)
             self.assertEqual(
-                cloud.set_calls[-1],
-                ("rgb", {
-                    "LightSwitch": 1,
-                    "ColorTemperature": 21,
-                    "LightMode": 0,
-                    "Brightness": 79,
-                }),
+                cloud.set_calls[-2:],
+                [
+                    ("rgb", {"LightSwitch": 1, "ColorTemperature": 21, "LightMode": 0}),
+                    ("rgb", {"LightSwitch": 1, "Brightness": 79}),
+                ],
             )
             self.assertEqual(rgb.brightness, 200)
 
@@ -244,6 +245,99 @@ class TestLightColor(unittest.IsolatedAsyncioTestCase):
             # A white-only bulb never receives HSVColor
             await white.async_turn_on(hs_color=(0, 100), brightness=255)
             self.assertEqual(cloud.set_calls[-1], ("white", {"LightSwitch": 1, "Brightness": 100}))
+
+    async def test_brightness_never_shares_a_request_with_a_mode(self) -> None:
+        cloud = FakeCloud(
+            [{"iotId": "rgb", "status": 1}, {"iotId": "white", "status": 1}],
+            {"rgb": dict(RGB_PROPS), "white": dict(WHITE_PROPS)},
+        )
+        with cloud:
+            hass, entry, coord = await async_setup_coordinator()
+            lights = await async_setup_platform(hass, entry, coord, setup_lights)
+            rgb, white = lights["rgb"], lights["white"]
+
+            # Colour temperature and brightness together, from colour mode
+            await rgb.async_turn_on(color_temp_kelvin=6500, brightness=128)
+            self.assertEqual(
+                cloud.set_calls[-2:],
+                [
+                    ("rgb", {"LightSwitch": 1, "ColorTemperature": 100, "LightMode": 0}),
+                    ("rgb", {"LightSwitch": 1, "Brightness": 51}),
+                ],
+            )
+            self.assertEqual(rgb.color_mode, ColorMode.COLOR_TEMP)
+            self.assertEqual(rgb.color_temp_kelvin, 6500)
+            self.assertEqual(rgb.brightness, 128)
+
+            # ... and on a white-only bulb
+            await white.async_turn_on(color_temp_kelvin=2700, brightness=255)
+            self.assertEqual(
+                cloud.set_calls[-2:],
+                [
+                    ("white", {"LightSwitch": 1, "ColorTemperature": 0, "LightMode": 0}),
+                    ("white", {"LightSwitch": 1, "Brightness": 100}),
+                ],
+            )
+
+            # Every other command still fits in one request (rgb is white now)
+            for light, kwargs in (
+                (rgb, {"color_temp_kelvin": 3500}),
+                (rgb, {"brightness": 128}),
+                (rgb, {"hs_color": (30, 80), "brightness": 64}),
+                (rgb, {"brightness": 200}),
+                (rgb, {}),
+                (white, {"color_temp_kelvin": 4000}),
+                (white, {"brightness": 10}),
+                (white, {}),
+            ):
+                before = len(cloud.set_calls)
+                await light.async_turn_on(**kwargs)
+                self.assertEqual(len(cloud.set_calls), before + 1, kwargs)
+
+            for iot_id, items in cloud.set_calls:
+                if "Brightness" in items:
+                    self.assertEqual(set(items), {"LightSwitch", "Brightness"}, items)
+
+    async def test_failed_request_stops_the_command(self) -> None:
+        offline = AlibabaIoTError(9201, {"code": 9201, "message": "device offline"})
+        attempts: list[dict] = []
+
+        cloud = FakeCloud([{"iotId": "rgb", "status": 1}], {"rgb": dict(RGB_PROPS)})
+        with cloud:
+            hass, entry, coord = await async_setup_coordinator()
+            rgb = (await async_setup_platform(hass, entry, coord, setup_lights))["rgb"]
+
+            def fail_on(prop):
+                def _set(iot_id, items, app_key, app_secret, iot_token):
+                    attempts.append(dict(items))
+                    if prop in items:
+                        raise offline
+                return _set
+
+            # The first request fails: the brightness request is never sent
+            with patch(f"{COORDINATOR}.set_device_properties_sync", side_effect=fail_on("LightMode")):
+                await rgb.async_turn_on(color_temp_kelvin=3500, brightness=128)
+            self.assertEqual(len(attempts), 1)
+            self.assertFalse(rgb.available)
+            self.assertEqual(rgb.color_mode, ColorMode.HS)
+
+            # Back online, then the second request fails: unavailable, and HA
+            # does not claim a state the bulb may not have reached
+            await coord.async_refresh()
+            self.assertTrue(rgb.available)
+            attempts.clear()
+            with patch(f"{COORDINATOR}.set_device_properties_sync", side_effect=fail_on("Brightness")):
+                await rgb.async_turn_on(color_temp_kelvin=3500, brightness=128)
+            self.assertEqual(
+                attempts,
+                [
+                    {"LightSwitch": 1, "ColorTemperature": 21, "LightMode": 0},
+                    {"LightSwitch": 1, "Brightness": 51},
+                ],
+            )
+            self.assertFalse(rgb.available)
+            self.assertEqual(rgb.color_mode, ColorMode.HS)
+            self.assertEqual(rgb.brightness, AigostarLight._aigo_to_ha_brightness(51))
 
     async def test_unreadable_hsvcolor_does_not_prove_color(self) -> None:
         for unreadable in (None, "not json", {"Hue": None, "Saturation": 100}):
