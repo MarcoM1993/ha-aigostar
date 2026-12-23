@@ -9,13 +9,23 @@ Supported TSL properties (TG7100C):
   - HSVColor         struct  {Hue:0-360, Saturation:0-100, Value:1-100}  (RGBCCT only)
   - LightType        enum    0=C 1=CW 2=RGB 3=RGBC 4=RGBCW
 
+Other lights (Bluetooth Mesh lights behind the Smart Mesh Gw, some Wi-Fi bulbs)
+name the switch, brightness and colour temperature in lower camelCase:
+powerstate, brightness, colorTemperature, with the same ranges. Each light
+works out its own identifiers from what it reports (light_property_names), and
+its state is read and its commands are built with the TG7100C names, which are
+translated on the way in and out.
+
 Colour support is decided per device and only ever grows. A bulb offers the HS
 colour wheel once it reports LightType RGB, RGBC or RGBCW (even if it has only
-ever been used in white mode) or a readable HSVColor. Nothing takes it away
-again, so white-only bulbs keep a white-only UI and colour bulbs keep colour.
+ever been used in white mode) or a readable HSVColor. A product in
+COLOR_PRODUCT_KEYS, whose TSL has colour but no LightType, offers it from the
+start. Nothing takes it away again, so white-only bulbs keep a white-only UI
+and colour bulbs keep colour.
 """
 from __future__ import annotations
 
+from collections.abc import Collection
 import logging
 from typing import Any
 
@@ -35,6 +45,7 @@ from .const import (
     AIGO_BRIGHT_MIN,
     AIGO_HUE_MAX,
     AIGO_SAT_MAX,
+    COLOR_PRODUCT_KEYS,
     DEVICE_TYPE_LIGHT,
     DOMAIN,
     HA_BRIGHT_MAX,
@@ -47,12 +58,16 @@ from .const import (
     LIGHT_MODE_WHITE,
     LIGHT_TYPES,
     LIGHT_TYPES_WITH_COLOR,
+    NET_TYPE_BT,
     PROP_BRIGHTNESS,
+    PROP_BRIGHTNESS_LC,
     PROP_COLOR_TEMP,
+    PROP_COLOR_TEMP_LC,
     PROP_HSV_COLOR,
     PROP_LIGHT_MODE,
     PROP_LIGHT_TYPE,
     PROP_SWITCH,
+    PROP_SWITCH_LC,
 )
 from .coordinator import AigostarCoordinator, AigostarDeviceData
 from .devices import to_bool, to_int, to_number, to_struct
@@ -80,6 +95,50 @@ async def async_setup_entry(
         {DEVICE_TYPE_LIGHT: (None,)},
         lambda dev_data: [AigostarLight(coordinator, dev_data)],
     )
+
+
+# The identifiers a light may use for each role, TG7100C name first
+SWITCH_IDS = (PROP_SWITCH, PROP_SWITCH_LC)
+BRIGHTNESS_IDS = (PROP_BRIGHTNESS, PROP_BRIGHTNESS_LC)
+COLOR_TEMP_IDS = (PROP_COLOR_TEMP, PROP_COLOR_TEMP_LC)
+
+
+def light_property_names(
+    reported: Collection[str], net_type: Any = None
+) -> dict[str, str | None]:
+    """Map each TG7100C identifier to the one this light uses (None: never sent).
+
+    reported holds every identifier the light has reported so far. Each role
+    takes the first of its candidates found there. A role not reported yet
+    follows the light's switch: lower camelCase if the switch is powerstate,
+    the TG7100C names otherwise. Until a switch is reported, a Bluetooth Mesh
+    device (netType NET_BT) is taken for lower camelCase.
+
+    HSVColor and LightMode keep their names: the mesh downlight's TSL uses
+    them too. A lower-camelCase light only gets LightMode once it has reported
+    it, though: a white-only one may lack it, and the cloud answers 5092
+    "property not found" to a command carrying a property the device lacks.
+    The lower-case "mode" is never used: on the downlight it starts scenes.
+    """
+
+    def pick(candidates: tuple[str, ...], default: str) -> str:
+        return next((name for name in candidates if name in reported), default)
+
+    mesh = str(net_type or "").strip().upper() == NET_TYPE_BT
+    switch = pick(SWITCH_IDS, PROP_SWITCH_LC if mesh else PROP_SWITCH)
+    lower_camel = switch == PROP_SWITCH_LC
+    return {
+        PROP_SWITCH: switch,
+        PROP_BRIGHTNESS: pick(
+            BRIGHTNESS_IDS, PROP_BRIGHTNESS_LC if lower_camel else PROP_BRIGHTNESS
+        ),
+        PROP_COLOR_TEMP: pick(
+            COLOR_TEMP_IDS, PROP_COLOR_TEMP_LC if lower_camel else PROP_COLOR_TEMP
+        ),
+        PROP_LIGHT_MODE: (
+            PROP_LIGHT_MODE if not lower_camel or PROP_LIGHT_MODE in reported else None
+        ),
+    }
 
 
 def light_type_color_support(props: dict[str, Any]) -> bool | None:
@@ -131,6 +190,9 @@ def detect_color_support(props: dict[str, Any]) -> bool | None:
     and a wrong or default LightType must not take colour away from a bulb that
     proves it has it. The cost is a colour wheel that does nothing on a CW bulb
     whose shadow carries a readable HSVColor.
+
+    The snapshot uses the TG7100C names: a lower-camelCase light's snapshot is
+    renamed first (AigostarLight._to_tg7100c_names).
     """
     stated = light_type_color_support(props)
     guessed = hsv_color_support(props)
@@ -162,6 +224,15 @@ class AigostarLight(AigostarEntity, LightEntity):
         self._hs_color: tuple[float, float] | None = None  # None until reported or set
         self._color_support: bool | None = None
         self._attr_supported_color_modes = {ColorMode.COLOR_TEMP}
+
+        self._net_type = dev_data.raw_device.get("netType")
+        self._reported: set[str] = set()  # every identifier reported so far
+        self._names = light_property_names(self._reported, self._net_type)
+
+        # A product known to do colour gets it before it reports anything
+        product_key = str(dev_data.raw_device.get("productKey") or "").strip()
+        if product_key in COLOR_PRODUCT_KEYS:
+            self._set_color_support(True)
 
         self._apply_initial_props(dev_data)
 
@@ -254,7 +325,24 @@ class AigostarLight(AigostarEntity, LightEntity):
     # Coordinator updates
     # ------------------------------------------------------------------
 
+    def _to_tg7100c_names(self, props: dict[str, Any]) -> dict[str, Any]:
+        """Learn this light's identifiers from a snapshot and rename it to TG7100C."""
+        if not self._reported.issuperset(props):
+            self._reported.update(props)
+            names = light_property_names(self._reported, self._net_type)
+            if names != self._names:
+                _LOGGER.debug("Aigostar [%s] property names: %s", self._iot_id, names)
+                self._names = names
+        renamed = {
+            device: tg7100c
+            for tg7100c, device in self._names.items()
+            if device is not None and device != tg7100c
+        }
+        return {renamed.get(key, key): value for key, value in props.items()}
+
     def _apply_props(self, props: dict[str, Any]) -> None:
+        props = self._to_tg7100c_names(props)
+
         # Never downgrade a bulb that already proved it can do colour.
         if self._color_support is not True:
             support = detect_color_support(props)
@@ -305,6 +393,18 @@ class AigostarLight(AigostarEntity, LightEntity):
     # ------------------------------------------------------------------
     # Commands
     # ------------------------------------------------------------------
+
+    async def _async_send(self, items: dict[str, Any]) -> bool:
+        """Send items built with the TG7100C names, renamed for this light."""
+        payload: dict[str, Any] = {}
+        for key, value in items.items():
+            name = self._names.get(key, key)
+            if name is not None:
+                payload[name] = value
+        if not payload:
+            # Only properties this light lacks (a lone LightMode): nothing to send
+            return True
+        return await super()._async_send(payload)
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         items: dict[str, Any] = {PROP_SWITCH: 1}
