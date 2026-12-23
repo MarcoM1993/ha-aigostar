@@ -12,7 +12,7 @@ Control your Aigostar devices directly from Home Assistant — no local flashing
 - **Automatic device discovery** — all devices linked to your AigoSmart account are added automatically
 - **Periodic device sync** — new devices added via the AigoSmart app are detected every 30 seconds
 - **Manual sync service** — `aigostar.sync_devices` to force device re-discovery
-- **Automatic token refresh** — iotToken is renewed before expiration
+- **Automatic token refresh** — iotToken is renewed before expiration, and the session is kept across restarts so Home Assistant does not log in again at every start
 - **Brightness control** (1–100%)
 - **Color temperature** (2700K warm – 6500K cool)
 - **RGB color** (hue/saturation) on color-capable bulbs — detected per device from the bulb's `LightType`, so white-only bulbs keep a plain brightness/temperature UI
@@ -118,6 +118,8 @@ The integration uses the same 5-step login flow as the AigoSmart Android app (re
 3. **Region Discovery** — resolve the account's region: its OAuth gateway and the IoT gateway every later call goes to
 4. **OAuth Login** — exchange the authCode for an OA session ID
 5. **IoT Session** — exchange the session ID for an iotToken
+
+The session is kept in the integration's configuration and reused when Home Assistant restarts. When the cloud no longer accepts it, the integration renews it with the refresh token, and runs the full login again only if that fails too. A full login can make the server ask for an email verification code, so fewer logins mean fewer codes.
 
 Device control is performed via the same API gateway used by the AigoSmart app.
 

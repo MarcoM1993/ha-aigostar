@@ -15,6 +15,15 @@ APP_SECRET = "41fd4a1eb18fa7ace5e2abbbe3867f93"
 # Config entry keys
 CONF_EMAIL       = "email"
 CONF_PASSWORD    = "password"
+# The cloud session, kept so that a restart reuses it instead of a full login
+# (which can ask for an email verification code). Written back on every renewal.
+CONF_SESSION     = "session"
+
+# Session fields kept in the config entry, named as the cloud names them. A
+# field the integration needs again after a restart is added here.
+STORED_SESSION_KEYS = ("iotToken", "refreshToken", "identityId", "iotTokenExpire")
+# Kept with them, not a cloud field: when the iotToken was obtained (Unix time)
+SESSION_ISSUED_AT = "issuedAt"
 
 # TSL properties for Aigostar TG7100C (captured via /thing/tsl/get)
 PROP_SWITCH     = "LightSwitch"       # bool  0=off 1=on

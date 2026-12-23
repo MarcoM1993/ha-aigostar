@@ -8,7 +8,7 @@ redacts whatever identifies the account, a device or the home network.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Collection
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -16,7 +16,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 
 from .alibaba_api import AlibabaIoTError, TslUnavailableError
-from .const import CONF_EMAIL, DOMAIN
+from .const import CONF_EMAIL, CONF_SESSION, DOMAIN
 from .coordinator import (
     MAX_CONCURRENT_PROPERTY_POLLS,
     AigostarCoordinator,
@@ -66,6 +66,10 @@ PROPERTY_REDACT_KEYS = frozenset({
 # Metadata values that identify the account or a device. They are also removed
 # wherever else they appear: the TSL's "link" is /sys/<productKey>/<deviceName>/thing/.
 IDENTIFIER_FIELDS = ("iotId", "deviceName", "identityId", "identityAlias")
+# Fields of the session kept in the config entry that are secrets. The download
+# never includes the entry's data; their values are removed wherever else they
+# might appear, an error message included.
+SESSION_SECRET_FIELDS = ("iotToken", "refreshToken", "identityId")
 MIN_IDENTIFIER_LENGTH = 6
 
 
@@ -109,8 +113,11 @@ def scrub_identifiers(value: Any, identifiers: Collection[str]) -> Any:
 
 
 def _identifiers(devices: list[AigostarDeviceData], entry: ConfigEntry) -> list[str]:
-    """Identifier values of the account and its devices, longest first."""
+    """Identifier values of the account, its session and its devices, longest first."""
     values = {str(entry.data.get(CONF_EMAIL) or "")}
+    session = entry.data.get(CONF_SESSION)
+    if isinstance(session, Mapping):
+        values.update(str(session.get(field) or "") for field in SESSION_SECRET_FIELDS)
     for dev in devices:
         values.update(str(dev.raw_device.get(field) or "") for field in IDENTIFIER_FIELDS)
     found = [value for value in values if len(value) >= MIN_IDENTIFIER_LENGTH]

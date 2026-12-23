@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
 import functools
@@ -13,12 +13,15 @@ from typing import Any, TypeVar
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .alibaba_api import (
     BASE_URL,
+    AigostarAuthError,
     AlibabaIoTError,
+    NeedSecurityCodeError,
     full_login_sync,
     get_device_properties_sync,
     get_thing_tsl_sync,
@@ -27,6 +30,7 @@ from .alibaba_api import (
     set_device_properties_sync,
 )
 from .const import (
+    CONF_SESSION,
     DEVICE_STATUS_ONLINE,
     DEVICE_TYPE_FAN,
     DEVICE_TYPE_GATEWAY,
@@ -37,6 +41,8 @@ from .const import (
     IOT_ERR_REQUEST_REQUIRED,
     IOT_ERR_UNAUTHORIZED,
     SCAN_INTERVAL_SECONDS,
+    SESSION_ISSUED_AT,
+    STORED_SESSION_KEYS,
 )
 from .devices import resolve_device_type
 
@@ -48,6 +54,24 @@ AUTH_ERROR_CODES = {IOT_ERR_UNAUTHORIZED, IOT_ERR_REQUEST_REQUIRED}
 MAX_CONCURRENT_PROPERTY_POLLS = 4
 TOKEN_REFRESH_MARGIN_SECONDS = 1800
 TOKEN_REFRESH_FAILURE_COOLDOWN_SECONDS = 180.0
+
+
+def session_to_store(session: Mapping[str, Any], issued_at: float) -> dict[str, Any]:
+    """What the config entry keeps of a cloud session: its STORED_SESSION_KEYS and when it was issued."""
+    stored = {key: session[key] for key in STORED_SESSION_KEYS if key in session}
+    stored[SESSION_ISSUED_AT] = issued_at
+    return stored
+
+
+def stored_session(data: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The session kept in a config entry's data, or None when there is none to reuse."""
+    session = data.get(CONF_SESSION)
+    if not isinstance(session, Mapping) or not session.get("iotToken"):
+        return None
+    issued_at = session.get(SESSION_ISSUED_AT)
+    if isinstance(issued_at, bool) or not isinstance(issued_at, (int, float)):
+        return None
+    return dict(session)
 
 
 @dataclass
@@ -92,17 +116,23 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
         self._app_key = app_key
         self._app_secret = app_secret
 
+        # The session as the cloud last gave it. A session restored from the
+        # config entry (see stored_session) carries when it was issued.
+        self._session: dict[str, Any] = {
+            key: value for key, value in session.items() if key != SESSION_ISSUED_AT
+        }
         self._iot_token: str = session["iotToken"]
         self._refresh_token: str = session.get("refreshToken", "")
         self._identity_id: str = session.get("identityId", "")
         self._token_expire: int = int(session.get("iotTokenExpire", 7200))
-        self._token_created: float = time.time()
+        self._token_created: float = float(session.get(SESSION_ISSUED_AT) or time.time())
         # IoT gateway of the account's region, from the login; None keeps the
         # API client's default gateway (eu-central-1)
-        self._api_base_url: str | None = session.get("apiBaseUrl") or None
+        self._api_base_url: str | None = self._session.get("apiBaseUrl") or None
         self._token_lock = asyncio.Lock()
         self._last_refresh_failure_mono: float | None = None
         self._last_refresh_error: Exception | None = None
+        self._async_store_session()
 
     # ------------------------------------------------------------------
     # IoT gateway
@@ -134,20 +164,37 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
             < TOKEN_REFRESH_FAILURE_COOLDOWN_SECONDS
         )
 
+    def _async_store_session(self) -> None:
+        """Keep the session in the config entry, so that the next start can reuse it."""
+        stored = session_to_store(self._session, self._token_created)
+        if self.entry.data.get(CONF_SESSION) != stored:
+            self.hass.config_entries.async_update_entry(
+                self.entry, data={**self.entry.data, CONF_SESSION: stored}
+            )
+
     def _apply_session(self, session: dict[str, Any], *, keep_refresh_fallback: bool) -> str:
-        new_token = session["iotToken"]
-        self._iot_token = new_token
-        fallback_refresh = self._refresh_token if keep_refresh_fallback else ""
-        fallback_identity = self._identity_id if keep_refresh_fallback else ""
-        self._refresh_token = session.get("refreshToken", fallback_refresh)
-        self._identity_id = session.get("identityId", fallback_identity)
-        self._token_expire = int(session.get("iotTokenExpire", 7200))
+        # A refresh may leave out what did not change: keep it in the session.
+        # Not the lifetime, which belongs to the token it came with: a new token
+        # without one gets the default. A full login replaces the whole session.
+        base = (
+            {key: value for key, value in self._session.items() if key != "iotTokenExpire"}
+            if keep_refresh_fallback
+            else {}
+        )
+        self._session = {**base, **session}
+        # Read from the merged session, so memory and storage always agree
+        self._iot_token = self._session["iotToken"]
+        self._refresh_token = self._session.get("refreshToken", "")
+        self._identity_id = self._session.get("identityId", "")
+        self._token_expire = int(self._session.get("iotTokenExpire", 7200))
+        # A refresh answer carries no gateway, so the merged session keeps the
+        # one it had; a full login brings the gateway it created the session on
+        self._api_base_url = self._session.get("apiBaseUrl") or None
         self._token_created = time.time()
-        # A refresh answer carries no gateway: the session stays where it is
-        self._api_base_url = session.get("apiBaseUrl") or self._api_base_url
         self._last_refresh_failure_mono = None
         self._last_refresh_error = None
-        return new_token
+        self._async_store_session()
+        return self._iot_token
 
     async def _async_refresh_token_locked(self) -> str:
         """Refresh iotToken or fall back to full login (must hold _token_lock)."""
@@ -277,6 +324,13 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
                 self._app_key,
                 self._app_secret,
             )
+        except (AigostarAuthError, NeedSecurityCodeError) as exc:
+            if self.data is None:
+                # First refresh, at setup: the stored session was refused and so
+                # was a new login. Fail as a login refused at setup does, instead
+                # of retrying the login at every setup retry.
+                raise ConfigEntryAuthFailed(f"Aigostar authentication failed: {exc}") from exc
+            raise UpdateFailed(f"Error communicating with Alibaba Cloud IoT: {exc}") from exc
         except Exception as exc:
             raise UpdateFailed(f"Error communicating with Alibaba Cloud IoT: {exc}") from exc
 
