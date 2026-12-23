@@ -121,6 +121,37 @@ class TestStoredSession(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.cloud.refresh_calls), 1)
         self.assertEqual(self.cloud.login_calls, 0)
 
+    async def test_memory_and_storage_agree_after_a_refresh_that_leaves_fields_out(self) -> None:
+        # The answer has a new iotToken only: the refresh token and the identity
+        # carry over, the lifetime of the old token does not (it gets the default)
+        self.cloud.valid_tokens = set()
+        self.cloud.refresh_leaves_out = {"iotTokenExpire", "refreshToken", "identityId"}
+        entry = _entry(_stored(age=600))
+        _, coordinator = await _setup(entry)
+
+        self.assertEqual(coordinator._iot_token, "refreshed-token-1")
+        self.assertEqual(coordinator._token_expire, 7200)
+        self.assertEqual(coordinator._refresh_token, "stored-refresh")
+        self.assertEqual(coordinator._identity_id, "identity-1")
+        stored = entry.data[CONF_SESSION]
+        self.assertEqual(stored["iotToken"], "refreshed-token-1")
+        self.assertEqual(stored["refreshToken"], "stored-refresh")
+        self.assertEqual(stored["identityId"], "identity-1")
+        self.assertNotIn("iotTokenExpire", stored)
+
+        # The next start sees the token as the running coordinator did
+        _, restarted = await _setup(entry)
+        for attr in ("_iot_token", "_refresh_token", "_identity_id", "_token_expire", "_token_created"):
+            with self.subTest(attr=attr):
+                self.assertEqual(getattr(restarted, attr), getattr(coordinator, attr))
+        self.assertEqual(len(self.cloud.refresh_calls), 1)
+
+        # A refresh that reports the lifetime puts it back, in both
+        self.cloud.refresh_leaves_out = set()
+        await restarted._async_force_refresh_token("refreshed-token-1")
+        self.assertEqual(restarted._token_expire, 72000)
+        self.assertEqual(entry.data[CONF_SESSION]["iotTokenExpire"], 72000)
+
     async def test_failed_refresh_falls_back_to_a_full_login_that_is_kept(self) -> None:
         self.cloud.valid_tokens = set()
         self.cloud.refresh_error = REFRESH_REFUSED

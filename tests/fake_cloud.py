@@ -43,6 +43,8 @@ class FakeCloud:
         self.login_error: Exception | None = None
         self.refresh_calls: list[tuple[str, str]] = []
         self.login_calls = 0
+        # Fields a token refresh leaves out of its answer
+        self.refresh_leaves_out: set[str] = set()
         self._stack: ExitStack | None = None
 
     def _new_session(self, iot_token: str, refresh_token: str) -> dict[str, Any]:
@@ -61,7 +63,8 @@ class FakeCloud:
         if self.refresh_error is not None:
             raise self.refresh_error
         n = len(self.refresh_calls)
-        return self._new_session(f"refreshed-token-{n}", f"refreshed-refresh-{n}")
+        session = self._new_session(f"refreshed-token-{n}", f"refreshed-refresh-{n}")
+        return {k: v for k, v in session.items() if k not in self.refresh_leaves_out}
 
     def _login(self, email, password, app_key, app_secret, security_code="", **_kwargs):
         self.login_calls += 1

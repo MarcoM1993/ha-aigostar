@@ -149,21 +149,25 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
             )
 
     def _apply_session(self, session: dict[str, Any], *, keep_refresh_fallback: bool) -> str:
-        new_token = session["iotToken"]
-        self._iot_token = new_token
-        fallback_refresh = self._refresh_token if keep_refresh_fallback else ""
-        fallback_identity = self._identity_id if keep_refresh_fallback else ""
-        self._refresh_token = session.get("refreshToken", fallback_refresh)
-        self._identity_id = session.get("identityId", fallback_identity)
-        self._token_expire = int(session.get("iotTokenExpire", 7200))
+        # A refresh may leave out what did not change: keep it in the session.
+        # Not the lifetime, which belongs to the token it came with: a new token
+        # without one gets the default. A full login replaces the whole session.
+        base = (
+            {key: value for key, value in self._session.items() if key != "iotTokenExpire"}
+            if keep_refresh_fallback
+            else {}
+        )
+        self._session = {**base, **session}
+        # Read from the merged session, so memory and storage always agree
+        self._iot_token = self._session["iotToken"]
+        self._refresh_token = self._session.get("refreshToken", "")
+        self._identity_id = self._session.get("identityId", "")
+        self._token_expire = int(self._session.get("iotTokenExpire", 7200))
         self._token_created = time.time()
         self._last_refresh_failure_mono = None
         self._last_refresh_error = None
-        # A refresh may leave out what did not change: keep it in the session.
-        base = self._session if keep_refresh_fallback else {}
-        self._session = {**base, **session}
         self._async_store_session()
-        return new_token
+        return self._iot_token
 
     async def _async_refresh_token_locked(self) -> str:
         """Refresh iotToken or fall back to full login (must hold _token_lock)."""
