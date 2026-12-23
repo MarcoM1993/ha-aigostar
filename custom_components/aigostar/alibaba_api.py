@@ -28,7 +28,7 @@ import urllib.error
 import uuid
 from typing import Any
 
-from .const import IOT_ERR_REQUEST_REQUIRED, IOT_ERR_UNAUTHORIZED
+from .const import IOT_ERR_REQUEST_REQUIRED, IOT_ERR_UNAUTHORIZED, SESSION_REGION_FALLBACK
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -425,8 +425,8 @@ class TslUnavailableError(ValueError):
 #  Step 3: Region discovery -> OA host
 # =====================================================================
 
-def _resolve_oa_host_sync(auth_code: str, app_key: str, app_secret: str) -> str:
-    """Query the region API to determine the correct OA host for OAuth login."""
+def _resolve_oa_host_sync(auth_code: str, app_key: str, app_secret: str) -> str | None:
+    """Query the region API for the OA host of the account's region; None when it gives none."""
     try:
         result = _call_sync(
             REGION_API_PATH,
@@ -439,8 +439,8 @@ def _resolve_oa_host_sync(auth_code: str, app_key: str, app_secret: str) -> str:
             _LOGGER.info("Region discovery: OA host = %s", oa_host)
             return oa_host
     except Exception as exc:
-        _LOGGER.warning("Region discovery failed: %s — using fallback", exc)
-    return OA_HOST_FALLBACK
+        _LOGGER.warning("Region discovery failed: %s", exc)
+    return None
 
 
 def iot_base_url_for_oa_host(oa_host: str) -> str:
@@ -569,7 +569,8 @@ def full_login_sync(
     Full login: email + password -> iotToken.
     Returns dict with: iotToken, refreshToken, identityId, iotTokenExpire,
     plus apiBaseUrl: the IoT gateway of the account's region, which every later
-    call must use.
+    call must use. When region discovery fails the session is created on the
+    eu-central-1 fallback and also carries SESSION_REGION_FALLBACK: True.
     Raises NeedSecurityCodeError if email verification is required.
     """
     # Step 1: UC login
@@ -583,6 +584,13 @@ def full_login_sync(
 
     # Step 3: Region discovery -> OA host
     oa_host = _resolve_oa_host_sync(auth_code, app_key, app_secret)
+    region_fallback = oa_host is None
+    if region_fallback:
+        _LOGGER.warning(
+            "Region discovery gave no OA host: using %s; the next start logs in "
+            "again to retry it", OA_HOST_FALLBACK,
+        )
+        oa_host = OA_HOST_FALLBACK
     base_url = iot_base_url_for_oa_host(oa_host)
     _LOGGER.info("Aigostar IoT gateway for this account: %s", base_url)
 
@@ -592,6 +600,9 @@ def full_login_sync(
     # Step 5: Create IoT session using sid, in the account's region
     session = _create_session_sync(sid, app_key, app_secret, base_url)
     session["apiBaseUrl"] = base_url
+    if region_fallback:
+        # A guess: kept for this run, not reused after a restart
+        session[SESSION_REGION_FALLBACK] = True
     _LOGGER.info("Aigostar iotToken obtained (expires in %ss)", session.get("iotTokenExpire", "?"))
     return session
 

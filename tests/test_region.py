@@ -31,8 +31,12 @@ from custom_components.aigostar.const import (  # noqa: E402
     CONF_PASSWORD,
     CONF_SESSION,
     DOMAIN,
+    SESSION_REGION_FALLBACK,
 )
-from custom_components.aigostar.coordinator import AigostarCoordinator  # noqa: E402
+from custom_components.aigostar.coordinator import (  # noqa: E402
+    AigostarCoordinator,
+    stored_session,
+)
 from custom_components.aigostar.diagnostics import (  # noqa: E402
     async_get_config_entry_diagnostics,
 )
@@ -167,6 +171,7 @@ class TestLoginUsesTheAccountGateway(unittest.TestCase):
         session = self._login(http)
 
         self.assertEqual(session["apiBaseUrl"], US)
+        self.assertNotIn(SESSION_REGION_FALLBACK, session)
         self.assertEqual(session["iotToken"], "tok")
         self.assertEqual(http.urls[-1], f"{US}/account/createSessionByAuthCode")
         self.assertEqual(http.hosts()[:2], [
@@ -178,16 +183,22 @@ class TestLoginUsesTheAccountGateway(unittest.TestCase):
         session = self._login(http)
 
         self.assertEqual(session["apiBaseUrl"], EU)
+        # The fallback host is the EU host, but a discovered region is no fallback
+        self.assertNotIn(SESSION_REGION_FALLBACK, session)
         self.assertEqual(http.urls[-1], f"{EU}/account/createSessionByAuthCode")
 
-    def test_failed_region_discovery_keeps_the_eu_gateway(self) -> None:
-        http = FakeHttp(None)
-        with self.assertLogs(API, level="WARNING"):
-            session = self._login(http)
+    def test_failed_region_discovery_keeps_the_eu_gateway_and_says_so(self) -> None:
+        # The region API answering an error, or answering no OA host
+        for oa_host in (None, ""):
+            with self.subTest(oa_host=oa_host):
+                http = FakeHttp(oa_host)
+                with self.assertLogs(API, level="WARNING"):
+                    session = self._login(http)
 
-        self.assertEqual(session["apiBaseUrl"], EU)
-        self.assertEqual(http.hosts()[1], OA_HOST_FALLBACK)
-        self.assertEqual(http.urls[-1], f"{EU}/account/createSessionByAuthCode")
+                self.assertEqual(session["apiBaseUrl"], EU)
+                self.assertIs(session[SESSION_REGION_FALLBACK], True)
+                self.assertEqual(http.hosts()[1], OA_HOST_FALLBACK)
+                self.assertEqual(http.urls[-1], f"{EU}/account/createSessionByAuthCode")
 
 
 class TestApiCallsGoToTheGivenGateway(unittest.TestCase):
@@ -442,6 +453,56 @@ class TestStoredSessionKeepsTheGateway(unittest.IsolatedAsyncioTestCase):
         stored = entry.data[CONF_SESSION]
         self.assertEqual(stored["iotToken"], "refreshed-token-1")
         self.assertNotIn("apiBaseUrl", stored)
+
+
+class TestFallbackGatewayIsNotKept(unittest.IsolatedAsyncioTestCase):
+    """A gateway guessed after a failed region discovery lasts one run: the next start logs in again."""
+
+    def setUp(self) -> None:
+        self.cloud = FakeCloud(
+            [{"iotId": "bulb", "nickName": "Desk", "status": 1}], {"bulb": {"LightSwitch": 1}},
+        )
+        self.cloud.__enter__()
+        self.addCleanup(self.cloud.__exit__, None, None, None)
+
+    async def test_restart_logs_in_again_instead_of_reusing_it(self) -> None:
+        entry = _entry({
+            CONF_SESSION: _stored(age=600, apiBaseUrl=EU, **{SESSION_REGION_FALLBACK: True}),
+        })
+        coordinator = await _setup(entry)
+
+        # Not reused, not even refreshed: a full login, which retries the discovery
+        self.assertEqual(self.cloud.login_calls, 1)
+        self.assertEqual(self.cloud.refresh_calls, [])
+        self.assertEqual(coordinator._iot_token, "login-token-1")
+        stored = entry.data[CONF_SESSION]
+        self.assertEqual(stored["iotToken"], "login-token-1")
+        self.assertNotIn(SESSION_REGION_FALLBACK, stored)
+
+        # That login found the region: the next start reuses its session
+        await _setup(entry)
+        self.assertEqual(self.cloud.login_calls, 1)
+
+    async def test_mark_survives_a_refresh_and_goes_with_a_new_login(self) -> None:
+        _, entry, coordinator = _coordinator({
+            "iotToken": "tok", "refreshToken": "r", "identityId": "i",
+            "apiBaseUrl": EU, SESSION_REGION_FALLBACK: True,
+        })
+        self.assertTrue(entry.data[CONF_SESSION][SESSION_REGION_FALLBACK])
+        self.assertIsNone(stored_session(entry.data))
+
+        # A refresh renews the token on the same guessed gateway: still not reused
+        await coordinator._async_force_refresh_token("tok")
+        self.assertEqual(entry.data[CONF_SESSION]["iotToken"], "refreshed-token-1")
+        self.assertTrue(entry.data[CONF_SESSION][SESSION_REGION_FALLBACK])
+        self.assertIsNone(stored_session(entry.data))
+
+        # A full login replaces the whole session, the mark included
+        self.cloud.refresh_error = AlibabaIoTError(20050, {"code": 20050})
+        await coordinator._async_force_refresh_token("refreshed-token-1")
+        self.assertEqual(entry.data[CONF_SESSION]["iotToken"], "login-token-1")
+        self.assertNotIn(SESSION_REGION_FALLBACK, entry.data[CONF_SESSION])
+        self.assertIsNotNone(stored_session(entry.data))
 
 
 if __name__ == "__main__":

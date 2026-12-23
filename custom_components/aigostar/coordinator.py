@@ -42,6 +42,7 @@ from .const import (
     IOT_ERR_UNAUTHORIZED,
     SCAN_INTERVAL_SECONDS,
     SESSION_ISSUED_AT,
+    SESSION_REGION_FALLBACK,
     STORED_SESSION_KEYS,
 )
 from .devices import resolve_device_type
@@ -70,6 +71,10 @@ def stored_session(data: Mapping[str, Any]) -> dict[str, Any] | None:
         return None
     issued_at = session.get(SESSION_ISSUED_AT)
     if isinstance(issued_at, bool) or not isinstance(issued_at, (int, float)):
+        return None
+    if session.get(SESSION_REGION_FALLBACK):
+        # Created on the fallback gateway of a failed region discovery: a new
+        # login retries the discovery instead of keeping that gateway for good
         return None
     return dict(session)
 
