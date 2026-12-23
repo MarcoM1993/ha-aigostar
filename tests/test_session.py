@@ -236,9 +236,11 @@ class TestStoredSession(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(entry.data[CONF_SESSION]["iotToken"], "login-token-1")
 
     async def test_fields_a_refresh_leaves_out_are_kept(self) -> None:
-        # A field added to STORED_SESSION_KEYS is kept and survives a refresh
-        # that does not return it; a full login replaces the whole session.
-        keys = (*STORED_SESSION_KEYS, "apiBaseUrl")
+        # A field added to STORED_SESSION_KEYS later (made up here, so that it
+        # is not one of the listed fields) is kept and survives a refresh that
+        # does not return it; a full login replaces the whole session.
+        self.assertNotIn("laterField", STORED_SESSION_KEYS)
+        keys = (*STORED_SESSION_KEYS, "laterField")
         entry = _entry()
         with patch("custom_components.aigostar.coordinator.STORED_SESSION_KEYS", keys):
             coordinator = AigostarCoordinator(
@@ -252,20 +254,20 @@ class TestStoredSession(unittest.IsolatedAsyncioTestCase):
                     "iotToken": "tok",
                     "refreshToken": "r",
                     "identityId": "i",
-                    "apiBaseUrl": "https://gateway.example",
+                    "laterField": "kept",
                 },
             )
-            self.assertEqual(entry.data[CONF_SESSION]["apiBaseUrl"], "https://gateway.example")
+            self.assertEqual(entry.data[CONF_SESSION]["laterField"], "kept")
 
             await coordinator._async_force_refresh_token("tok")
             stored = entry.data[CONF_SESSION]
             self.assertEqual(stored["iotToken"], "refreshed-token-1")
-            self.assertEqual(stored["apiBaseUrl"], "https://gateway.example")
+            self.assertEqual(stored["laterField"], "kept")
 
             self.cloud.refresh_error = REFRESH_REFUSED
             await coordinator._async_force_refresh_token("refreshed-token-1")
             self.assertEqual(entry.data[CONF_SESSION]["iotToken"], "login-token-1")
-            self.assertNotIn("apiBaseUrl", entry.data[CONF_SESSION])
+            self.assertNotIn("laterField", entry.data[CONF_SESSION])
 
 
 class TestConfigFlowSession(unittest.IsolatedAsyncioTestCase):
