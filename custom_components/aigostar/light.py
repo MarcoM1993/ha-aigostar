@@ -330,11 +330,20 @@ class AigostarLight(AigostarEntity, LightEntity):
                 # Colour firmware was reported to drop properties when several
                 # share a request; split off only Brightness, keeping the
                 # request shapes tested on RGBCCT bulbs in #22.
-                requests.append(
+                #
+                # Brightness goes first, the order the report came from: that
+                # fork sends Brightness before LightMode and says writing
+                # Brightness switches the bulb to white. The bulb then comes on
+                # (or turns white) at the right brightness, and only the colour
+                # temperature changes a round trip later. Sent second, it would
+                # leave the bulb at its previous white brightness, possibly
+                # full, for that round trip. Not yet checked on hardware.
+                requests.insert(
+                    0,
                     {
                         PROP_SWITCH: 1,
                         PROP_BRIGHTNESS: self._ha_to_aigo_brightness(target_brightness),
-                    }
+                    },
                 )
             elif new_brightness is not None:
                 # Already white, or a white-only bulb: one request, as sent

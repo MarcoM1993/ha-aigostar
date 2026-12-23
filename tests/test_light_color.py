@@ -213,13 +213,13 @@ class TestLightColor(unittest.IsolatedAsyncioTestCase):
             )
 
             # Leaving colour mode carries the shown brightness over to white mode,
-            # in a second request once the bulb is white
+            # in a request of its own sent first
             await rgb.async_turn_on(color_temp_kelvin=3500)
             self.assertEqual(
                 cloud.set_calls[-2:],
                 [
-                    ("rgb", {"LightSwitch": 1, "ColorTemperature": 21, "LightMode": 0}),
                     ("rgb", {"LightSwitch": 1, "Brightness": 79}),
+                    ("rgb", {"LightSwitch": 1, "ColorTemperature": 21, "LightMode": 0}),
                 ],
             )
             self.assertEqual(rgb.brightness, 200)
@@ -256,13 +256,14 @@ class TestLightColor(unittest.IsolatedAsyncioTestCase):
             lights = await async_setup_platform(hass, entry, coord, setup_lights)
             rgb, white = lights["rgb"], lights["white"]
 
-            # Colour temperature and brightness together, from colour mode
+            # Colour temperature and brightness together, from colour mode:
+            # Brightness first
             await rgb.async_turn_on(color_temp_kelvin=6500, brightness=128)
             self.assertEqual(
                 cloud.set_calls[-2:],
                 [
-                    ("rgb", {"LightSwitch": 1, "ColorTemperature": 100, "LightMode": 0}),
                     ("rgb", {"LightSwitch": 1, "Brightness": 51}),
+                    ("rgb", {"LightSwitch": 1, "ColorTemperature": 100, "LightMode": 0}),
                 ],
             )
             self.assertEqual(rgb.color_mode, ColorMode.COLOR_TEMP)
@@ -311,6 +312,28 @@ class TestLightColor(unittest.IsolatedAsyncioTestCase):
                 await light.async_turn_on(**kwargs)
                 self.assertEqual(len(cloud.set_calls), before + 1, kwargs)
 
+    async def test_bulb_off_in_colour_mode_comes_on_at_the_requested_brightness(self) -> None:
+        # A "turn on dim" automation on a bulb last used in colour: the request
+        # that switches it on already carries the requested brightness
+        cloud = FakeCloud([{"iotId": "rgb", "status": 1}], {"rgb": dict(RGB_PROPS, LightSwitch=0)})
+        with cloud:
+            hass, entry, coord = await async_setup_coordinator()
+            rgb = (await async_setup_platform(hass, entry, coord, setup_lights))["rgb"]
+            self.assertFalse(rgb.is_on)
+            self.assertEqual(rgb.color_mode, ColorMode.HS)
+
+            await rgb.async_turn_on(color_temp_kelvin=2700, brightness=20)
+            self.assertEqual(
+                cloud.set_calls,
+                [
+                    ("rgb", {"LightSwitch": 1, "Brightness": 9}),
+                    ("rgb", {"LightSwitch": 1, "ColorTemperature": 0, "LightMode": 0}),
+                ],
+            )
+            self.assertTrue(rgb.is_on)
+            self.assertEqual(rgb.color_mode, ColorMode.COLOR_TEMP)
+            self.assertEqual(rgb.brightness, 20)
+
     async def test_failed_request_stops_the_command(self) -> None:
         offline = AlibabaIoTError(9201, {"code": 9201, "message": "device offline"})
         attempts: list[dict] = []
@@ -327,8 +350,8 @@ class TestLightColor(unittest.IsolatedAsyncioTestCase):
                         raise offline
                 return _set
 
-            # The first request fails: the brightness request is never sent
-            with patch(f"{COORDINATOR}.set_device_properties_sync", side_effect=fail_on("LightMode")):
+            # The first request fails: the colour temperature request is never sent
+            with patch(f"{COORDINATOR}.set_device_properties_sync", side_effect=fail_on("Brightness")):
                 await rgb.async_turn_on(color_temp_kelvin=3500, brightness=128)
             self.assertEqual(len(attempts), 1)
             self.assertFalse(rgb.available)
@@ -339,13 +362,13 @@ class TestLightColor(unittest.IsolatedAsyncioTestCase):
             await coord.async_refresh()
             self.assertTrue(rgb.available)
             attempts.clear()
-            with patch(f"{COORDINATOR}.set_device_properties_sync", side_effect=fail_on("Brightness")):
+            with patch(f"{COORDINATOR}.set_device_properties_sync", side_effect=fail_on("LightMode")):
                 await rgb.async_turn_on(color_temp_kelvin=3500, brightness=128)
             self.assertEqual(
                 attempts,
                 [
-                    {"LightSwitch": 1, "ColorTemperature": 21, "LightMode": 0},
                     {"LightSwitch": 1, "Brightness": 51},
+                    {"LightSwitch": 1, "ColorTemperature": 21, "LightMode": 0},
                 ],
             )
             self.assertFalse(rgb.available)
