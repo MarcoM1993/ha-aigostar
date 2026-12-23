@@ -93,7 +93,7 @@ custom_components/aigostar/
 ├── services.yaml    — sync_devices service definition
 ├── strings.json     — UI strings (English, canonical)
 ├── switch.py        — SwitchEntity: kettle keep warm, fan key beep
-├── translations/    — en.json, it.json, fr.json
+├── translations/    — en.json, it.json, fr.json, es.json, de.json
 └── water_heater.py  — WaterHeaterEntity: kettle boil on/off and temperatures
 ```
 
@@ -175,4 +175,4 @@ curl -X POST -H "Authorization: Bearer TOKEN" -H "Content-Type: application/json
 - Code, comments, docstrings, log messages: **English**
 - User communicates in **Italian** — respond in Italian
 - All code, comments, docstrings, log messages, and CLI output must be in **English**
-- UI translations exist for both English and Italian
+- UI translations exist in English (`strings.json` is canonical, mirrored by `translations/en.json`), Italian, French, Spanish and German. `tests/test_config_flow.py` checks that `strings.json` and every file in `translations/` have exactly the English keys and placeholders, so a new UI string must be added to all of them

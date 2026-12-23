@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -56,6 +57,21 @@ class TestVerificationCode(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["description_placeholders"], {"email": "u@example.com"})
 
 
+PLACEHOLDER = re.compile(r"\{\w+\}")
+
+
+def _leaves(node: dict, prefix: str = "") -> dict[str, str]:
+    """Flatten a translation file into {"config.step.user.title": "...", ...}."""
+    leaves: dict[str, str] = {}
+    for key, value in node.items():
+        path = f"{prefix}{key}"
+        if isinstance(value, dict):
+            leaves.update(_leaves(value, f"{path}."))
+        else:
+            leaves[path] = value
+    return leaves
+
+
 class TestStrings(unittest.TestCase):
     def _config(self, path: Path) -> dict:
         return json.loads(path.read_text(encoding="utf-8"))["config"]
@@ -69,6 +85,18 @@ class TestStrings(unittest.TestCase):
                 config = self._config(path)
                 self.assertEqual(set(config["error"]), set(canonical["error"]))
                 self.assertIn("{email}", config["step"]["verify"]["description"])
+
+    def test_every_translation_has_exactly_the_english_keys_and_placeholders(self) -> None:
+        english = _leaves(json.loads((COMPONENT / "translations" / "en.json").read_text(encoding="utf-8")))
+        files = [COMPONENT / "strings.json", *sorted((COMPONENT / "translations").glob("*.json"))]
+        for path in files:
+            with self.subTest(file=path.name):
+                leaves = _leaves(json.loads(path.read_text(encoding="utf-8")))
+                self.assertEqual(set(leaves), set(english))
+                for key, text in english.items():
+                    self.assertEqual(
+                        set(PLACEHOLDER.findall(leaves[key])), set(PLACEHOLDER.findall(text)), key
+                    )
 
 
 if __name__ == "__main__":

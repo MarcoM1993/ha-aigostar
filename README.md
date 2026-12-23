@@ -19,7 +19,7 @@ Control your Aigostar devices directly from Home Assistant — no local flashing
 - **Smart fans** — on/off, 3 speeds, presets, swing, auto-off timer and key beep
 - **Smart kettles** — boil on/off, current and target temperature, keep warm
 - **Email verification** support (when the server requires a security code)
-- **Multilingual UI** — English, Italian and French translations included
+- **Multilingual UI** — English, Italian, French, Spanish and German translations included
 
 ## Supported Devices
 

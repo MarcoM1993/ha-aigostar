@@ -1,0 +1,64 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Aigostar-Geräte hinzufügen",
+        "description": "Gib die Zugangsdaten deines AigoSmart-Kontos ein.\n\nAlle mit deinem Konto verknüpften Geräte werden automatisch erkannt.\nDas Token wird automatisch erneuert.",
+        "data": {
+          "email": "E-Mail (AigoSmart-Konto)",
+          "password": "Passwort"
+        }
+      },
+      "verify": {
+        "title": "E-Mail-Verifizierung",
+        "description": "Ein Verifizierungscode wurde an {email} gesendet.\nEs kann einige Minuten dauern, bis er ankommt, und er kann im Spam-Ordner landen. Gib den Code unten ein.",
+        "data": {
+          "security_code": "Verifizierungscode"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Anmeldung fehlgeschlagen. Prüfe E-Mail und Passwort.",
+      "code_not_sent": "Der Verifizierungscode konnte nicht gesendet werden. Den Grund findest du im Home-Assistant-Log.",
+      "invalid_code": "Ungültiger Verifizierungscode. Versuche es erneut.",
+      "unknown": "Unerwarteter Fehler. Prüfe die Home-Assistant-Logs."
+    },
+    "abort": {
+      "already_configured": "Das Aigostar-Konto ist bereits konfiguriert."
+    }
+  },
+  "entity": {
+    "fan": {
+      "aigostar_fan": {
+        "state_attributes": {
+          "preset_mode": {
+            "state": {
+              "normal": "Normal",
+              "natural": "Naturwind",
+              "sleep": "Schlafen"
+            }
+          }
+        }
+      }
+    },
+    "number": {
+      "auto_off_timer": {
+        "name": "Automatische Abschaltung"
+      }
+    },
+    "switch": {
+      "keep_warm": {
+        "name": "Warmhalten"
+      },
+      "key_beep": {
+        "name": "Tastenton"
+      }
+    }
+  },
+  "services": {
+    "sync_devices": {
+      "name": "Geräte synchronisieren",
+      "description": "Alle Geräte des Aigostar-Kontos neu erkennen und neue hinzufügen."
+    }
+  }
+}
