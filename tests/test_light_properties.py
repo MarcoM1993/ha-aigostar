@@ -151,9 +151,15 @@ class TestLowerCamelLights(unittest.IsolatedAsyncioTestCase):
                 }),
             )
 
+            sent_before = len(cloud.set_calls)
             await light.async_turn_on(color_temp_kelvin=3500)
+            # One request, or several when the white-mode brightness travels apart
+            sent: dict = {}
+            for iot_id, items in cloud.set_calls[sent_before:]:
+                self.assertEqual(iot_id, "down")
+                sent.update(items)
             self.assertEqual(
-                cloud.set_calls[-1],
+                ("down", sent),
                 ("down", {
                     "powerstate": 1,
                     "colorTemperature": 21,
