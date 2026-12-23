@@ -14,6 +14,7 @@ from .const import (
     KETTLE_NAME_HINTS,
     NODE_TYPE_GATEWAY,
     PROP_BRIGHTNESS_LC,
+    PROP_COLOR_TEMP_LC,
     PROP_FAN_POWER,
     PROP_FAN_SPEED,
     PROP_KETTLE_HEATING,
@@ -24,19 +25,24 @@ from .const import (
 
 # Property sets that identify a device type. A bulb reports LightSwitch; the
 # fan and the kettle TSLs have no LightSwitch. A light with lower-camelCase
-# identifiers (Bluetooth Mesh, some Wi-Fi bulbs) reports powerstate and
-# brightness instead: powerstate alone is the fan's switch too.
+# identifiers (Bluetooth Mesh, some Wi-Fi bulbs) reports powerstate, brightness
+# and colorTemperature instead. powerstate is the fan's switch too, and
+# powerstate with brightness could be a fan with a display-brightness setting,
+# so colorTemperature is required as well: every lower-camelCase light seen so
+# far reports it. A dimmable-only one stays a light through the metadata, just
+# unconfirmed.
 FAN_SIGNATURE = frozenset({PROP_FAN_POWER, PROP_FAN_SPEED})
 KETTLE_SIGNATURE = frozenset({PROP_KETTLE_HEATING, PROP_KETTLE_TARGET})
-LIGHT_LC_SIGNATURE = frozenset({PROP_SWITCH_LC, PROP_BRIGHTNESS_LC})
+LIGHT_LC_SIGNATURE = frozenset({PROP_SWITCH_LC, PROP_BRIGHTNESS_LC, PROP_COLOR_TEMP_LC})
 
 
 def device_type_from_properties(properties: dict[str, Any]) -> str | None:
     """Return the device type the TSL properties prove, or None.
 
     LightSwitch wins, so a device that works as a light today keeps its light.
-    A lower-camelCase light (powerstate and brightness) comes after the fan
-    and the kettle, so a fan or kettle that also reports them keeps its type.
+    A lower-camelCase light (powerstate, brightness and colorTemperature) comes
+    after the fan and the kettle, so a fan or kettle that also reports them
+    keeps its type.
     """
     keys = set(properties or ())
     if PROP_SWITCH in keys:

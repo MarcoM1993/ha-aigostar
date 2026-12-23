@@ -4,6 +4,7 @@ from __future__ import annotations
 import unittest
 
 from tests.fake_cloud import FakeCloud, async_setup_coordinator, async_setup_platform
+from tests.test_device_types import _registered, _setup_all
 
 from custom_components.aigostar.const import (  # noqa: E402
     DEVICE_TYPE_FAN,
@@ -48,6 +49,9 @@ DOWNLIGHT_PROPS = {
 # A Wi-Fi bulb with lower-camelCase names, used in white mode only
 WIFI_LC_META = {"netType": "NET_WIFI", "productKey": "a1tgw5jbxTS"}
 WIFI_LC_PROPS = {"powerstate": 0, "brightness": 100, "colorTemperature": 50}
+# A made-up fan model with a display-brightness property and another speed
+# identifier: it has the lower-camelCase light's switch and brightness
+DIMMABLE_FAN_PROPS = {"powerstate": 1, "brightness": 2, "fanSpeed": 3}
 
 
 class TestClassification(unittest.TestCase):
@@ -55,11 +59,29 @@ class TestClassification(unittest.TestCase):
         self.assertEqual(device_type_from_properties(DOWNLIGHT_PROPS), DEVICE_TYPE_LIGHT)
         self.assertEqual(device_type_from_properties(WIFI_LC_PROPS), DEVICE_TYPE_LIGHT)
         self.assertEqual(
-            device_type_from_properties({"powerstate": 1, "brightness": 1}), DEVICE_TYPE_LIGHT
+            resolve_device_type(None, None, DOWNLIGHT_META, DOWNLIGHT_PROPS),
+            (DEVICE_TYPE_LIGHT, True),
+        )
+
+    def test_dimmable_only_lower_camel_light_is_not_proven(self) -> None:
+        # powerstate and brightness alone could be a fan with a display brightness
+        dimmable = {"powerstate": 1, "brightness": 1}
+        self.assertIsNone(device_type_from_properties(dimmable))
+        # Such a light is still a light through the metadata, just unconfirmed
+        self.assertEqual(
+            resolve_device_type(None, None, DOWNLIGHT_META, dimmable), (DEVICE_TYPE_LIGHT, False)
+        )
+
+    def test_fan_with_display_brightness_stays_a_fan(self) -> None:
+        # Another fan model: no windspeed, a display-brightness property
+        self.assertIsNone(device_type_from_properties(DIMMABLE_FAN_PROPS))
+        self.assertEqual(
+            resolve_device_type(None, None, {"categoryKey": "fan"}, DIMMABLE_FAN_PROPS),
+            (DEVICE_TYPE_FAN, False),
         )
         self.assertEqual(
-            resolve_device_type((DEVICE_TYPE_FAN, False), None, {"categoryKey": "fan"}, WIFI_LC_PROPS),
-            (DEVICE_TYPE_LIGHT, True),
+            resolve_device_type((DEVICE_TYPE_FAN, False), None, {"categoryKey": "fan"}, DIMMABLE_FAN_PROPS),
+            (DEVICE_TYPE_FAN, False),
         )
 
     def test_fan_and_kettle_signatures_come_first(self) -> None:
@@ -67,15 +89,36 @@ class TestClassification(unittest.TestCase):
         self.assertIsNone(device_type_from_properties({"powerstate": 1}))
         self.assertIsNone(device_type_from_properties({"brightness": 1}))
         self.assertEqual(
-            device_type_from_properties({"powerstate": 1, "windspeed": 2, "brightness": 1}),
-            DEVICE_TYPE_FAN,
+            device_type_from_properties(dict(WIFI_LC_PROPS, windspeed=2)), DEVICE_TYPE_FAN
         )
         self.assertEqual(
             device_type_from_properties(
-                {"HeatingSwitch": 0, "Target_temperature": 80, "powerstate": 1, "brightness": 1}
+                dict(WIFI_LC_PROPS, HeatingSwitch=0, Target_temperature=80)
             ),
             DEVICE_TYPE_KETTLE,
         )
+
+
+class TestFanWithDisplayBrightness(unittest.IsolatedAsyncioTestCase):
+    async def test_fan_keeps_its_entities(self) -> None:
+        # Offline at first, so its category makes it a fan; online, its
+        # properties prove nothing, so it stays one and loses nothing
+        cloud = FakeCloud(
+            [{"iotId": "f", "categoryKey": "fan", "status": 3}], {"f": dict(DIMMABLE_FAN_PROPS)}
+        )
+        with cloud:
+            hass, coord, platforms = await _setup_all()
+            fan_entities = {"fan.f", "number.f_timer", "switch.f_buzzer"}
+            self.assertEqual(_registered(hass), fan_entities)
+
+            cloud.devices[0]["status"] = 1
+            await coord.async_refresh()
+            for platform in platforms.values():
+                platform.refresh()
+            self.assertEqual(coord.data["f"].device_type, DEVICE_TYPE_FAN)
+            self.assertFalse(coord.data["f"].type_confirmed)
+            self.assertEqual(_registered(hass), fan_entities)
+            self.assertEqual(platforms["light"], {})
 
 
 class TestPropertyNames(unittest.TestCase):
