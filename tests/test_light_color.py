@@ -1,6 +1,7 @@
 """Tests for device classification, value parsing and RGB/HS colour on lights."""
 from __future__ import annotations
 
+import asyncio
 import unittest
 from unittest.mock import patch
 
@@ -332,6 +333,70 @@ class TestLightColor(unittest.IsolatedAsyncioTestCase):
             )
             self.assertTrue(rgb.is_on)
             self.assertEqual(rgb.color_mode, ColorMode.COLOR_TEMP)
+            self.assertEqual(rgb.brightness, 20)
+
+    async def _async_setup_slow_rgb(self, cloud: FakeCloud):
+        """An RGB bulb in colour mode whose every request takes a cloud round trip.
+
+        Returns the light and an event set when its first request is in flight.
+        """
+        hass, entry, coord = await async_setup_coordinator()
+        rgb = (await async_setup_platform(hass, entry, coord, setup_lights))["rgb"]
+        in_flight = asyncio.Event()
+
+        async def round_trip(func, *args):
+            in_flight.set()
+            await asyncio.sleep(0.05)
+            return func(*args)
+
+        hass.async_add_executor_job = round_trip
+        return rgb, in_flight
+
+    async def test_switch_off_during_a_split_command_is_not_undone(self) -> None:
+        cloud = FakeCloud([{"iotId": "rgb", "status": 1}], {"rgb": dict(RGB_PROPS)})
+        with cloud:
+            rgb, in_flight = await self._async_setup_slow_rgb(cloud)
+
+            first = asyncio.create_task(rgb.async_turn_on(color_temp_kelvin=3500, brightness=20))
+            await in_flight.wait()
+            await rgb.async_turn_off()
+            await first
+
+            self.assertEqual(
+                cloud.set_calls,
+                [
+                    ("rgb", {"LightSwitch": 1, "Brightness": 9}),
+                    ("rgb", {"LightSwitch": 1, "ColorTemperature": 21, "LightMode": 0}),
+                    ("rgb", {"LightSwitch": 0}),
+                ],
+            )
+            self.assertFalse(rgb.is_on)
+
+    async def test_colour_during_a_split_command_wins(self) -> None:
+        cloud = FakeCloud([{"iotId": "rgb", "status": 1}], {"rgb": dict(RGB_PROPS)})
+        with cloud:
+            rgb, in_flight = await self._async_setup_slow_rgb(cloud)
+
+            first = asyncio.create_task(rgb.async_turn_on(color_temp_kelvin=3500, brightness=20))
+            await in_flight.wait()
+            await rgb.async_turn_on(hs_color=(240, 90))
+            await first
+
+            # The colour is built from the brightness the first command set
+            self.assertEqual(
+                cloud.set_calls,
+                [
+                    ("rgb", {"LightSwitch": 1, "Brightness": 9}),
+                    ("rgb", {"LightSwitch": 1, "ColorTemperature": 21, "LightMode": 0}),
+                    ("rgb", {
+                        "LightSwitch": 1,
+                        "HSVColor": {"Hue": 240, "Saturation": 90, "Value": 9},
+                        "LightMode": 1,
+                    }),
+                ],
+            )
+            self.assertEqual(rgb.color_mode, ColorMode.HS)
+            self.assertEqual(rgb.hs_color, (240.0, 90.0))
             self.assertEqual(rgb.brightness, 20)
 
     async def test_failed_request_stops_the_command(self) -> None:

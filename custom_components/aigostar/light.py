@@ -16,6 +16,7 @@ again, so white-only bulbs keep a white-only UI and colour bulbs keep colour.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -162,6 +163,10 @@ class AigostarLight(AigostarEntity, LightEntity):
         self._hs_color: tuple[float, float] | None = None  # None until reported or set
         self._color_support: bool | None = None
         self._attr_supported_color_modes = {ColorMode.COLOR_TEMP}
+        # Commands on this bulb run one at a time. Leaving colour mode takes two
+        # requests a cloud round trip apart, and a switch-off or a colour sent in
+        # between would be undone by the second one.
+        self._command_lock = asyncio.Lock()
 
         self._apply_initial_props(dev_data)
 
@@ -307,6 +312,12 @@ class AigostarLight(AigostarEntity, LightEntity):
     # ------------------------------------------------------------------
 
     async def async_turn_on(self, **kwargs: Any) -> None:
+        # The payload is built under the lock too: it depends on the colour mode
+        # and brightness the previous command leaves behind.
+        async with self._command_lock:
+            await self._async_turn_on(**kwargs)
+
+    async def _async_turn_on(self, **kwargs: Any) -> None:
         items: dict[str, Any] = {PROP_SWITCH: 1}
         # Sent in order; the first one that fails stops the rest
         requests: list[dict[str, Any]] = [items]
@@ -380,7 +391,8 @@ class AigostarLight(AigostarEntity, LightEntity):
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        if not await self._async_send({PROP_SWITCH: 0}):
-            return
-        self._is_on = False
-        self.async_write_ha_state()
+        async with self._command_lock:
+            if not await self._async_send({PROP_SWITCH: 0}):
+                return
+            self._is_on = False
+            self.async_write_ha_state()
