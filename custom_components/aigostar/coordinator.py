@@ -351,13 +351,26 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
 
         The login goes through the token lock and the failure cooldown, so
         concurrent calls share it and a failed login is not retried before the
-        cooldown ends.
+        cooldown ends. The cooldown starts only once a login's token has been
+        refused.
         """
         _LOGGER.warning(
             "Aigostar: the refreshed iotToken was refused too (code=%s), logging in again",
             refused_code,
         )
         token = await self._async_force_refresh_token(failed_token=refused_token, full_login=True)
+        if token == self._refreshed_token:
+            # Another call (a command, a TSL read) was refused with the same
+            # token first and renewed it with a refresh, so no login was made:
+            # try that token, and log in if the device list refuses it as well
+            try:
+                return await self.hass.async_add_executor_job(
+                    self._on_account_gateway(func), *args, token
+                )
+            except AlibabaIoTError as exc:
+                if exc.code not in AUTH_ERROR_CODES:
+                    raise
+                token = await self._async_force_refresh_token(failed_token=token, full_login=True)
         try:
             return await self.hass.async_add_executor_job(
                 self._on_account_gateway(func), *args, token

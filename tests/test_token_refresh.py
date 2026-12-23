@@ -208,6 +208,18 @@ class YieldingHass(HomeAssistant):
         return func(*args)
 
 
+class SteeredHass(YieldingHass):
+    """Runs `hook(func, args)` before each cloud call, to slip another call in."""
+
+    hook = None
+
+    async def async_add_executor_job(self, func, *args):
+        await asyncio.sleep(0)
+        if self.hook is not None:
+            await self.hook(func, args)
+        return func(*args)
+
+
 class TestRefreshedTokenRefused(unittest.IsolatedAsyncioTestCase):
     """checkOrRefreshSession answers, but the cloud refuses the token it issued (Refs #27)."""
 
@@ -310,6 +322,44 @@ class TestRefreshedTokenRefused(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.cloud.refresh_calls), 1)
         self.assertEqual(self.cloud.login_calls, 1)
         self.assertEqual(coordinator._iot_token, "login-token-1")
+
+    async def test_a_concurrent_refresh_does_not_take_the_login_s_place(self) -> None:
+        # While the device list retries with the refreshed token, a command sent
+        # with that token is refused first and renews it with a plain refresh.
+        # The list must still end in a login, not in a cooldown without one.
+        hass = SteeredHass()
+        _, _, coordinator = await async_setup_coordinator(hass)
+        self._drop_the_session()
+
+        def command(token):
+            if token not in self.cloud.valid_tokens:
+                raise AlibabaIoTError(401, {"code": 401, "message": "request auth error."})
+            return True
+
+        command_errors: list[Exception] = []
+
+        async def hook(func, args):
+            if func is not command and args and args[-1] == "refreshed-token-1" and not command_errors:
+                try:
+                    await coordinator._async_call_with_auth_retry(command)
+                except AlibabaIoTError as exc:
+                    command_errors.append(exc)
+
+        hass.hook = hook
+        for _ in range(2):
+            try:
+                await coordinator.async_refresh()
+            except UpdateFailed:
+                pass
+            if coordinator.last_update_success:
+                break
+
+        self.assertEqual(len(command_errors), 1)  # the race happened
+        self.assertEqual(len(self.cloud.refresh_calls), 2)  # the list's and the command's
+        self.assertEqual(self.cloud.login_calls, 1)
+        self.assertEqual(coordinator._iot_token, "login-token-1")
+        self.assertTrue(coordinator.last_update_success)
+        self.assertFalse(coordinator._in_refresh_cooldown())
 
     async def test_token_refused_after_the_login_too_waits_for_the_cooldown(self) -> None:
         _, _, coordinator = await async_setup_coordinator()
