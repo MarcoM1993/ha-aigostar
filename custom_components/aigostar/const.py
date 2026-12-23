@@ -21,8 +21,17 @@ CONF_SESSION     = "session"
 
 # Set by full_login_sync, not a cloud field: the session's gateway is the
 # eu-central-1 fallback because region discovery failed. Setup does not reuse
-# such a session, so the next start logs in again and retries the discovery.
+# such a session, so the next start logs in again and retries the discovery;
+# only the setup right after the config flow reuses it (SESSION_FROM_CONFIG_FLOW).
 SESSION_REGION_FALLBACK = "regionFallback"
+
+# Set by the config flow on the session it stores, not a cloud field: the setup
+# that follows the flow reuses that session even when it is marked
+# SESSION_REGION_FALLBACK, instead of a second login that could ask for a
+# verification code. Not in STORED_SESSION_KEYS: stored_session() takes it off
+# and the coordinator stores the session again without it, so only that first
+# setup sees it.
+SESSION_FROM_CONFIG_FLOW = "fromConfigFlow"
 
 # Session fields kept in the config entry, named as the cloud names them. A
 # field the integration needs again after a restart is added here.

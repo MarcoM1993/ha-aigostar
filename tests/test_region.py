@@ -31,6 +31,7 @@ from custom_components.aigostar.const import (  # noqa: E402
     CONF_PASSWORD,
     CONF_SESSION,
     DOMAIN,
+    SESSION_FROM_CONFIG_FLOW,
     SESSION_REGION_FALLBACK,
 )
 from custom_components.aigostar.coordinator import (  # noqa: E402
@@ -527,6 +528,59 @@ class TestFallbackGatewayIsNotKept(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(entry.data[CONF_SESSION]["iotToken"], "login-token-1")
         self.assertNotIn(SESSION_REGION_FALLBACK, entry.data[CONF_SESSION])
         self.assertIsNotNone(stored_session(entry.data))
+
+    async def test_new_entry_reuses_the_flow_session_and_the_next_start_logs_in(self) -> None:
+        # The config flow's login could not discover the region
+        flow = AigostarConfigFlow()
+        flow.hass = HomeAssistant()
+        session = {
+            **self.cloud._new_session("flow-token", "flow-refresh"),
+            "apiBaseUrl": EU,
+            SESSION_REGION_FALLBACK: True,
+        }
+        with patch(f"{FLOW}.full_login_sync", return_value=session), \
+                patch(f"{FLOW}.list_devices_sync", return_value=self.cloud.devices):
+            result = await flow.async_step_user({CONF_EMAIL: "u@example.com", CONF_PASSWORD: "pw"})
+        self.assertEqual(result["type"], "create_entry")
+        self.assertIs(result["data"][CONF_SESSION][SESSION_REGION_FALLBACK], True)
+
+        # The setup right after the flow uses the session the flow created: no
+        # second login, which could ask for a verification code
+        entry = _entry(result["data"])
+        coordinator = await _setup(entry)
+        self.assertEqual(self.cloud.login_calls, 0)
+        self.assertEqual(self.cloud.refresh_calls, [])
+        self.assertEqual(coordinator._iot_token, "flow-token")
+        self.assertTrue(coordinator.data["bulb"].online)
+        # Stored again still marked as a fallback, no longer as the flow's
+        stored = entry.data[CONF_SESSION]
+        self.assertIs(stored[SESSION_REGION_FALLBACK], True)
+        self.assertNotIn(SESSION_FROM_CONFIG_FLOW, stored)
+        self.assertIsNone(stored_session(entry.data))
+
+        # A later start logs in again, once, and that login finds the region
+        coordinator = await _setup(entry)
+        self.assertEqual(self.cloud.login_calls, 1)
+        self.assertEqual(self.cloud.refresh_calls, [])
+        self.assertEqual(coordinator._iot_token, "login-token-1")
+        self.assertNotIn(SESSION_REGION_FALLBACK, entry.data[CONF_SESSION])
+
+        # Its session is reused from then on
+        await _setup(entry)
+        self.assertEqual(self.cloud.login_calls, 1)
+
+    async def test_any_other_fallback_session_means_a_login_however_recent(self) -> None:
+        # Only the config flow's mark lets setup reuse a fallback session, not
+        # its age: a reload right after a run retries the discovery as well
+        for age in (0, 600, 7 * 86400):
+            with self.subTest(age=age):
+                self.cloud.login_calls = 0
+                entry = _entry({
+                    CONF_SESSION: _stored(age=age, apiBaseUrl=EU, **{SESSION_REGION_FALLBACK: True}),
+                })
+                coordinator = await _setup(entry)
+                self.assertEqual(self.cloud.login_calls, 1)
+                self.assertEqual(coordinator._iot_token, "login-token-1")
 
 
 if __name__ == "__main__":

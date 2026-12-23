@@ -24,6 +24,7 @@ from custom_components.aigostar.const import (  # noqa: E402
     CONF_PASSWORD,
     CONF_SESSION,
     DOMAIN,
+    SESSION_FROM_CONFIG_FLOW,
     STORED_SESSION_KEYS,
 )
 from custom_components.aigostar.coordinator import AigostarCoordinator  # noqa: E402
@@ -236,9 +237,11 @@ class TestStoredSession(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(entry.data[CONF_SESSION]["iotToken"], "login-token-1")
 
     async def test_fields_a_refresh_leaves_out_are_kept(self) -> None:
-        # A field added to STORED_SESSION_KEYS is kept and survives a refresh
-        # that does not return it; a full login replaces the whole session.
-        keys = (*STORED_SESSION_KEYS, "apiBaseUrl")
+        # A field added to STORED_SESSION_KEYS later (made up here, so that it
+        # is not one of the listed fields) is kept and survives a refresh that
+        # does not return it; a full login replaces the whole session.
+        self.assertNotIn("laterField", STORED_SESSION_KEYS)
+        keys = (*STORED_SESSION_KEYS, "laterField")
         entry = _entry()
         with patch("custom_components.aigostar.coordinator.STORED_SESSION_KEYS", keys):
             coordinator = AigostarCoordinator(
@@ -252,20 +255,20 @@ class TestStoredSession(unittest.IsolatedAsyncioTestCase):
                     "iotToken": "tok",
                     "refreshToken": "r",
                     "identityId": "i",
-                    "apiBaseUrl": "https://gateway.example",
+                    "laterField": "kept",
                 },
             )
-            self.assertEqual(entry.data[CONF_SESSION]["apiBaseUrl"], "https://gateway.example")
+            self.assertEqual(entry.data[CONF_SESSION]["laterField"], "kept")
 
             await coordinator._async_force_refresh_token("tok")
             stored = entry.data[CONF_SESSION]
             self.assertEqual(stored["iotToken"], "refreshed-token-1")
-            self.assertEqual(stored["apiBaseUrl"], "https://gateway.example")
+            self.assertEqual(stored["laterField"], "kept")
 
             self.cloud.refresh_error = REFRESH_REFUSED
             await coordinator._async_force_refresh_token("refreshed-token-1")
             self.assertEqual(entry.data[CONF_SESSION]["iotToken"], "login-token-1")
-            self.assertNotIn("apiBaseUrl", entry.data[CONF_SESSION])
+            self.assertNotIn("laterField", entry.data[CONF_SESSION])
 
 
 class TestConfigFlowSession(unittest.IsolatedAsyncioTestCase):
@@ -285,6 +288,7 @@ class TestConfigFlowSession(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(stored["iotToken"], "flow-token")
         self.assertEqual(stored["refreshToken"], "flow-refresh")
         self.assertNotIn("refreshTokenExpire", stored)
+        self.assertIs(stored[SESSION_FROM_CONFIG_FLOW], True)
 
         with cloud:
             cloud.valid_tokens = {"flow-token"}
@@ -292,6 +296,9 @@ class TestConfigFlowSession(unittest.IsolatedAsyncioTestCase):
             _, coordinator = await _setup(entry)
         self.assertEqual(cloud.login_calls, 0)
         self.assertEqual(coordinator._iot_token, "flow-token")
+        # Only the setup right after the flow sees the flow's mark
+        self.assertNotIn(SESSION_FROM_CONFIG_FLOW, entry.data[CONF_SESSION])
+        self.assertEqual(entry.data[CONF_SESSION]["iotToken"], "flow-token")
 
 
 if __name__ == "__main__":

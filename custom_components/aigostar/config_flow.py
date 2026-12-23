@@ -16,7 +16,15 @@ from .alibaba_api import (
     list_devices_sync,
     send_verification_code_sync,
 )
-from .const import APP_KEY, APP_SECRET, CONF_EMAIL, CONF_PASSWORD, CONF_SESSION, DOMAIN
+from .const import (
+    APP_KEY,
+    APP_SECRET,
+    CONF_EMAIL,
+    CONF_PASSWORD,
+    CONF_SESSION,
+    DOMAIN,
+    SESSION_FROM_CONFIG_FLOW,
+)
 from .coordinator import session_to_store
 
 _LOGGER = logging.getLogger(__name__)
@@ -129,8 +137,13 @@ class AigostarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         await self.async_set_unique_id("aigostar_account")
         self._abort_if_unique_id_configured()
 
+        # The session is kept so that the setup right after this flow reuses it
+        # instead of a second login, also when region discovery failed (the
+        # mark lets that first setup reuse a fallback session; later starts
+        # log in again to retry the discovery)
+        stored = session_to_store(session, time.time())
+        stored[SESSION_FROM_CONFIG_FLOW] = True
         return self.async_create_entry(
             title=f"Aigostar ({len(devices)} lights)",
-            # The session is kept so that setup reuses it: no second login
-            data={**user_input, CONF_SESSION: session_to_store(session, time.time())},
+            data={**user_input, CONF_SESSION: stored},
         )

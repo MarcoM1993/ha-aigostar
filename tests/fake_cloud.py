@@ -45,13 +45,19 @@ class FakeCloud:
         self.login_calls = 0
         # Fields a token refresh leaves out of its answer
         self.refresh_leaves_out: set[str] = set()
+        # False: a refresh (or a login) answers, but with valid_tokens set the
+        # device list refuses the iotToken it issued
+        self.refreshed_tokens_work = True
+        self.login_tokens_work = True
         # The base_url (IoT gateway) of each call that carries the iotToken, in
         # order; None for a call sent to the API client's default gateway
         self.base_urls: list[str | None] = []
         self._stack: ExitStack | None = None
 
-    def _new_session(self, iot_token: str, refresh_token: str) -> dict[str, Any]:
-        if self.valid_tokens is not None:
+    def _new_session(
+        self, iot_token: str, refresh_token: str, accepted: bool = True
+    ) -> dict[str, Any]:
+        if accepted and self.valid_tokens is not None:
             self.valid_tokens.add(iot_token)
         return {
             "iotToken": iot_token,
@@ -67,7 +73,9 @@ class FakeCloud:
         if self.refresh_error is not None:
             raise self.refresh_error
         n = len(self.refresh_calls)
-        session = self._new_session(f"refreshed-token-{n}", f"refreshed-refresh-{n}")
+        session = self._new_session(
+            f"refreshed-token-{n}", f"refreshed-refresh-{n}", self.refreshed_tokens_work
+        )
         return {k: v for k, v in session.items() if k not in self.refresh_leaves_out}
 
     def _login(self, email, password, app_key, app_secret, security_code="", **_kwargs):
@@ -75,7 +83,7 @@ class FakeCloud:
         if self.login_error is not None:
             raise self.login_error
         n = self.login_calls
-        return self._new_session(f"login-token-{n}", f"login-refresh-{n}")
+        return self._new_session(f"login-token-{n}", f"login-refresh-{n}", self.login_tokens_work)
 
     def _list_devices(self, app_key, app_secret, iot_token, base_url=None):
         self.base_urls.append(base_url)
