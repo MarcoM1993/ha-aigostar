@@ -1,0 +1,253 @@
+"""Lights whose TSL names the switch, brightness and colour temperature in lower camelCase."""
+from __future__ import annotations
+
+import unittest
+
+from tests.fake_cloud import FakeCloud, async_setup_coordinator, async_setup_platform
+
+from custom_components.aigostar.const import (  # noqa: E402
+    DEVICE_TYPE_FAN,
+    DEVICE_TYPE_KETTLE,
+    DEVICE_TYPE_LIGHT,
+)
+from custom_components.aigostar.devices import (  # noqa: E402
+    device_type_from_properties,
+    resolve_device_type,
+)
+from custom_components.aigostar.light import (  # noqa: E402
+    AigostarLight,
+    async_setup_entry as setup_lights,
+    light_property_names,
+)
+from homeassistant.components.light import ColorMode  # noqa: E402
+
+TG7100C_NAMES = {
+    "LightSwitch": "LightSwitch",
+    "Brightness": "Brightness",
+    "ColorTemperature": "ColorTemperature",
+    "LightMode": "LightMode",
+}
+LOWER_CAMEL_NAMES = {
+    "LightSwitch": "powerstate",
+    "Brightness": "brightness",
+    "ColorTemperature": "colorTemperature",
+    "LightMode": None,
+}
+# The Bluetooth Mesh "Downlight RGB CCT" (a1uh0UxUu3Z), shaped after its real
+# TSL: lower-camelCase switch, brightness and colour temperature, the TG7100C
+# HSVColor and LightMode, and a "mode" scene selector that must never be written.
+DOWNLIGHT_META = {"netType": "NET_BT", "productKey": "a1uh0UxUu3Z", "productName": "Downlight RGB CCT"}
+DOWNLIGHT_PROPS = {
+    "powerstate": 1,
+    "brightness": 75,
+    "colorTemperature": 30,
+    "LightMode": 1,
+    "HSVColor": {"Hue": 120, "Saturation": 100, "Value": 75},
+    "mode": 0,
+}
+# A Wi-Fi bulb with lower-camelCase names, used in white mode only
+WIFI_LC_META = {"netType": "NET_WIFI", "productKey": "a1tgw5jbxTS"}
+WIFI_LC_PROPS = {"powerstate": 0, "brightness": 100, "colorTemperature": 50}
+
+
+class TestClassification(unittest.TestCase):
+    def test_lower_camel_light_is_a_light(self) -> None:
+        self.assertEqual(device_type_from_properties(DOWNLIGHT_PROPS), DEVICE_TYPE_LIGHT)
+        self.assertEqual(device_type_from_properties(WIFI_LC_PROPS), DEVICE_TYPE_LIGHT)
+        self.assertEqual(
+            device_type_from_properties({"powerstate": 1, "brightness": 1}), DEVICE_TYPE_LIGHT
+        )
+        self.assertEqual(
+            resolve_device_type((DEVICE_TYPE_FAN, False), None, {"categoryKey": "fan"}, WIFI_LC_PROPS),
+            (DEVICE_TYPE_LIGHT, True),
+        )
+
+    def test_fan_and_kettle_signatures_come_first(self) -> None:
+        # The fan's switch is powerstate too: powerstate alone proves nothing
+        self.assertIsNone(device_type_from_properties({"powerstate": 1}))
+        self.assertIsNone(device_type_from_properties({"brightness": 1}))
+        self.assertEqual(
+            device_type_from_properties({"powerstate": 1, "windspeed": 2, "brightness": 1}),
+            DEVICE_TYPE_FAN,
+        )
+        self.assertEqual(
+            device_type_from_properties(
+                {"HeatingSwitch": 0, "Target_temperature": 80, "powerstate": 1, "brightness": 1}
+            ),
+            DEVICE_TYPE_KETTLE,
+        )
+
+
+class TestPropertyNames(unittest.TestCase):
+    def test_defaults(self) -> None:
+        self.assertEqual(light_property_names(set()), TG7100C_NAMES)
+        self.assertEqual(light_property_names(set(), "NET_WIFI"), TG7100C_NAMES)
+        # A Bluetooth Mesh device that has not reported yet
+        self.assertEqual(light_property_names(set(), "NET_BT"), LOWER_CAMEL_NAMES)
+        self.assertEqual(light_property_names(set(), " net_bt "), LOWER_CAMEL_NAMES)
+
+    def test_reported_names_win(self) -> None:
+        self.assertEqual(light_property_names({"LightSwitch", "Brightness"}), TG7100C_NAMES)
+        # Whatever the netType says
+        self.assertEqual(light_property_names({"LightSwitch"}, "NET_BT"), TG7100C_NAMES)
+        self.assertEqual(light_property_names({"powerstate"}, "NET_WIFI"), LOWER_CAMEL_NAMES)
+        self.assertEqual(
+            light_property_names(set(DOWNLIGHT_PROPS), "NET_BT"),
+            dict(LOWER_CAMEL_NAMES, LightMode="LightMode"),
+        )
+        # The TG7100C name wins when a light reports both
+        self.assertEqual(
+            light_property_names({"LightSwitch", "powerstate", "Brightness", "brightness"}),
+            TG7100C_NAMES,
+        )
+
+    def test_each_role_resolves_on_its_own(self) -> None:
+        # Roles not reported follow the switch
+        self.assertEqual(
+            light_property_names({"powerstate", "Brightness"}),
+            dict(LOWER_CAMEL_NAMES, Brightness="Brightness"),
+        )
+        self.assertEqual(
+            light_property_names({"LightSwitch", "colorTemperature"}, "NET_BT"),
+            dict(TG7100C_NAMES, ColorTemperature="colorTemperature"),
+        )
+
+    def test_scene_mode_is_never_the_light_mode(self) -> None:
+        for reported in ({"powerstate", "mode"}, set(DOWNLIGHT_PROPS)):
+            self.assertNotIn("mode", light_property_names(reported, "NET_BT").values())
+
+
+class TestLowerCamelLights(unittest.IsolatedAsyncioTestCase):
+    async def test_mesh_downlight(self) -> None:
+        cloud = FakeCloud(
+            [dict(DOWNLIGHT_META, iotId="down", status=1)],
+            {"down": dict(DOWNLIGHT_PROPS)},
+        )
+        with cloud:
+            hass, entry, coord = await async_setup_coordinator()
+            self.assertEqual(coord.data["down"].device_type, DEVICE_TYPE_LIGHT)
+            self.assertTrue(coord.data["down"].type_confirmed)
+            light = (await async_setup_platform(hass, entry, coord, setup_lights))["down"]
+
+            # Unique_id unchanged: the plain iotId, as for every light
+            self.assertEqual(light._attr_unique_id, "down")
+            self.assertTrue(light.is_on)
+            self.assertEqual(light._attr_supported_color_modes, {ColorMode.COLOR_TEMP, ColorMode.HS})
+            self.assertEqual(light.color_mode, ColorMode.HS)
+            self.assertEqual(light.hs_color, (120.0, 100.0))
+            self.assertEqual(light.brightness, AigostarLight._aigo_to_ha_brightness(75))
+
+            await light.async_turn_off()
+            self.assertEqual(cloud.set_calls[-1], ("down", {"powerstate": 0}))
+            self.assertFalse(light.is_on)
+
+            await light.async_turn_on(hs_color=(240, 90), brightness=255)
+            self.assertEqual(
+                cloud.set_calls[-1],
+                ("down", {
+                    "powerstate": 1,
+                    "HSVColor": {"Hue": 240, "Saturation": 90, "Value": 100},
+                    "LightMode": 1,
+                }),
+            )
+
+            await light.async_turn_on(color_temp_kelvin=3500)
+            self.assertEqual(
+                cloud.set_calls[-1],
+                ("down", {
+                    "powerstate": 1,
+                    "colorTemperature": 21,
+                    "LightMode": 0,
+                    "brightness": 100,
+                }),
+            )
+
+            await light.async_turn_on(brightness=128)
+            self.assertEqual(cloud.set_calls[-1], ("down", {"powerstate": 1, "brightness": 51}))
+
+            for _, items in cloud.set_calls:
+                self.assertNotIn("mode", items)
+                self.assertNotIn("LightSwitch", items)
+
+            # A white-mode snapshot is read through the lower-camelCase names
+            cloud.props["down"] = dict(
+                DOWNLIGHT_PROPS, powerstate=0, LightMode=0, brightness=40, colorTemperature=100
+            )
+            light._last_command_mono = None  # skip the post-command grace window
+            await coord.async_refresh()
+            self.assertFalse(light.is_on)
+            self.assertEqual(light.color_mode, ColorMode.COLOR_TEMP)
+            self.assertEqual(light.color_temp_kelvin, 6500)
+            self.assertEqual(light.brightness, AigostarLight._aigo_to_ha_brightness(40))
+            # Colour support is never retracted
+            self.assertIn(ColorMode.HS, light._attr_supported_color_modes)
+
+    async def test_wifi_bulb_without_light_mode(self) -> None:
+        cloud = FakeCloud(
+            [dict(WIFI_LC_META, iotId="a60", status=1)],
+            {"a60": dict(WIFI_LC_PROPS)},
+        )
+        with cloud:
+            hass, entry, coord = await async_setup_coordinator()
+            light = (await async_setup_platform(hass, entry, coord, setup_lights))["a60"]
+            self.assertFalse(light.is_on)
+            self.assertEqual(light.color_temp_kelvin, 4600)
+            self.assertEqual(light._attr_supported_color_modes, {ColorMode.COLOR_TEMP})
+
+            # No LightMode reported: none is sent
+            await light.async_turn_on(color_temp_kelvin=6500)
+            self.assertEqual(cloud.set_calls[-1], ("a60", {"powerstate": 1, "colorTemperature": 100}))
+
+            # A partial snapshot does not make it forget its names
+            cloud.props["a60"] = {"brightness": 10}
+            light._last_command_mono = None
+            await coord.async_refresh()
+            await light.async_turn_off()
+            self.assertEqual(cloud.set_calls[-1], ("a60", {"powerstate": 0}))
+
+            # Once it reports LightMode, LightMode is sent
+            cloud.props["a60"] = dict(WIFI_LC_PROPS, LightMode=0)
+            light._last_command_mono = None
+            await coord.async_refresh()
+            await light.async_turn_on(color_temp_kelvin=2700)
+            self.assertEqual(
+                cloud.set_calls[-1],
+                ("a60", {"powerstate": 1, "colorTemperature": 0, "LightMode": 0}),
+            )
+
+    async def test_names_before_the_first_report(self) -> None:
+        # Offline at start: nothing reported yet, the netType decides
+        cloud = FakeCloud(
+            [
+                dict(DOWNLIGHT_META, iotId="down", status=3),
+                {"iotId": "bulb", "netType": "NET_WIFI", "status": 3},
+            ],
+            {},
+        )
+        with cloud:
+            hass, entry, coord = await async_setup_coordinator()
+            lights = await async_setup_platform(hass, entry, coord, setup_lights)
+            self.assertEqual(set(lights), {"down", "bulb"})
+
+            await lights["down"].async_turn_on(color_temp_kelvin=6500)
+            self.assertEqual(cloud.set_calls[-1], ("down", {"powerstate": 1, "colorTemperature": 100}))
+            await lights["bulb"].async_turn_on(color_temp_kelvin=6500)
+            self.assertEqual(
+                cloud.set_calls[-1],
+                ("bulb", {"LightSwitch": 1, "ColorTemperature": 100, "LightMode": 0}),
+            )
+
+    async def test_lone_light_mode_is_not_sent_to_a_light_without_it(self) -> None:
+        cloud = FakeCloud(
+            [dict(WIFI_LC_META, iotId="a60", status=1)],
+            {"a60": dict(WIFI_LC_PROPS)},
+        )
+        with cloud:
+            hass, entry, coord = await async_setup_coordinator()
+            light = (await async_setup_platform(hass, entry, coord, setup_lights))["a60"]
+            self.assertTrue(await light._async_send({"LightMode": 0}))
+            self.assertEqual(cloud.set_calls, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

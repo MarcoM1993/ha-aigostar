@@ -24,6 +24,16 @@ PROP_LIGHT_MODE = "LightMode"         # enum  0=white 1=color(RGB)
 PROP_HSV_COLOR  = "HSVColor"          # struct {Hue:0-360, Saturation:0-100, Value:1-100}
 PROP_LIGHT_TYPE = "LightType"         # enum  0=C 1=CW 2=RGB 3=RGBC 4=RGBCW (what the bulb is)
 
+# The same roles in lower camelCase, used by Bluetooth Mesh lights behind the
+# Smart Mesh Gw (netType NET_BT, e.g. the "Downlight RGB CCT" a1uh0UxUu3Z) and
+# by some Wi-Fi bulbs (the "A60 RGB CCT" a1tgw5jbxTS). Same ranges as above.
+# The downlight's TSL keeps HSVColor and LightMode for colour; its lower-case
+# "mode" is a scene selector (spring, rainbow, strobe...), never written.
+PROP_SWITCH_LC     = "powerstate"        # bool  0=off 1=on
+PROP_BRIGHTNESS_LC = "brightness"        # int   1-100 (the downlight declares step 25)
+PROP_COLOR_TEMP_LC = "colorTemperature"  # int   0-100
+NET_TYPE_BT        = "NET_BT"            # netType of a Bluetooth Mesh device
+
 # LightMode values
 LIGHT_MODE_WHITE = 0
 LIGHT_MODE_COLOR = 1
