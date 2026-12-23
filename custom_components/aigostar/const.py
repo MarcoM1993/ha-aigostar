@@ -21,7 +21,10 @@ CONF_SESSION     = "session"
 
 # Session fields kept in the config entry, named as the cloud names them. A
 # field the integration needs again after a restart is added here.
-STORED_SESSION_KEYS = ("iotToken", "refreshToken", "identityId", "iotTokenExpire")
+# apiBaseUrl is the IoT gateway the session was created on (full_login_sync):
+# the session exists only there (error 26101). A session stored without it was
+# created on eu-central-1, the API client's default gateway.
+STORED_SESSION_KEYS = ("iotToken", "refreshToken", "identityId", "iotTokenExpire", "apiBaseUrl")
 # Kept with them, not a cloud field: when the iotToken was obtained (Unix time)
 SESSION_ISSUED_AT = "issuedAt"
 

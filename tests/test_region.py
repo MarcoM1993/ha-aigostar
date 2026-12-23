@@ -2,17 +2,17 @@
 from __future__ import annotations
 
 import json
+import time
 import unittest
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
-from tests.ha_stubs import install_ha_stubs
-
-install_ha_stubs()
+from tests.fake_cloud import FakeCloud
 
 from homeassistant.config_entries import ConfigEntry  # noqa: E402
 from homeassistant.core import HomeAssistant  # noqa: E402
 
+from custom_components.aigostar import async_setup_entry  # noqa: E402
 from custom_components.aigostar.alibaba_api import (  # noqa: E402
     BASE_URL,
     OA_HOST_FALLBACK,
@@ -26,7 +26,12 @@ from custom_components.aigostar.alibaba_api import (  # noqa: E402
     set_device_properties_sync,
 )
 from custom_components.aigostar.config_flow import AigostarConfigFlow  # noqa: E402
-from custom_components.aigostar.const import DOMAIN  # noqa: E402
+from custom_components.aigostar.const import (  # noqa: E402
+    CONF_EMAIL,
+    CONF_PASSWORD,
+    CONF_SESSION,
+    DOMAIN,
+)
 from custom_components.aigostar.coordinator import AigostarCoordinator  # noqa: E402
 from custom_components.aigostar.diagnostics import (  # noqa: E402
     async_get_config_entry_diagnostics,
@@ -350,6 +355,93 @@ class TestConfigFlowListsDevicesOnTheAccountGateway(unittest.IsolatedAsyncioTest
         self.assertEqual(result["type"], "create_entry")
         list_devices.assert_called_once()
         self.assertEqual(list_devices.call_args.args[3], US)
+
+
+def _stored(age: float, **fields) -> dict:
+    """A session as an earlier run kept it in the config entry, issued age seconds ago."""
+    return {
+        "iotToken": "stored-token",
+        "refreshToken": "stored-refresh",
+        "identityId": "identity-1",
+        "iotTokenExpire": 72000,
+        "issuedAt": time.time() - age,
+        **fields,
+    }
+
+
+def _entry(data: dict) -> ConfigEntry:
+    return ConfigEntry(
+        entry_id="region_entry",
+        data={CONF_EMAIL: "u@example.com", CONF_PASSWORD: "pw", **data},
+    )
+
+
+async def _setup(entry: ConfigEntry) -> AigostarCoordinator:
+    """Set the entry up as a Home Assistant start does."""
+    hass = HomeAssistant()
+    await async_setup_entry(hass, entry)
+    return hass.data[DOMAIN][entry.entry_id]
+
+
+class TestStoredSessionKeepsTheGateway(unittest.IsolatedAsyncioTestCase):
+    """The gateway is stored with the session: a restart must not move a session off its region."""
+
+    def setUp(self) -> None:
+        self.cloud = FakeCloud(
+            [{"iotId": "bulb", "nickName": "Desk", "status": 1}], {"bulb": {"LightSwitch": 1}},
+        )
+        self.cloud.__enter__()
+        self.addCleanup(self.cloud.__exit__, None, None, None)
+
+    async def test_restart_of_a_non_eu_account_stays_on_its_gateway(self) -> None:
+        # Past the renewal margin (1800 s of a 72000 s token): one refresh at setup
+        entry = _entry({CONF_SESSION: _stored(age=71000, apiBaseUrl=US)})
+        coordinator = await _setup(entry)
+
+        self.assertEqual(len(self.cloud.refresh_calls), 1)
+        self.assertEqual(self.cloud.login_calls, 0)
+        self.assertGreater(len(self.cloud.base_urls), 1)
+        self.assertEqual(set(self.cloud.base_urls), {US})
+        self.assertEqual(coordinator.api_base_url, US)
+        stored = entry.data[CONF_SESSION]
+        self.assertEqual(stored["iotToken"], "refreshed-token-1")
+        self.assertEqual(stored["apiBaseUrl"], US)
+
+        # The next start reuses the refreshed session, on the same gateway
+        self.cloud.base_urls.clear()
+        coordinator = await _setup(entry)
+        self.assertEqual(len(self.cloud.refresh_calls), 1)
+        self.assertEqual(self.cloud.login_calls, 0)
+        self.assertEqual(coordinator._iot_token, "refreshed-token-1")
+        self.assertEqual(set(self.cloud.base_urls), {US})
+
+    async def test_new_non_eu_entry_is_set_up_on_its_gateway(self) -> None:
+        flow = AigostarConfigFlow()
+        flow.hass = HomeAssistant()
+        session = {**self.cloud._new_session("flow-token", "flow-refresh"), "apiBaseUrl": US}
+        with patch(f"{FLOW}.full_login_sync", return_value=session), \
+                patch(f"{FLOW}.list_devices_sync", return_value=self.cloud.devices):
+            result = await flow.async_step_user({CONF_EMAIL: "u@example.com", CONF_PASSWORD: "pw"})
+
+        self.assertEqual(result["data"][CONF_SESSION]["apiBaseUrl"], US)
+        coordinator = await _setup(_entry(result["data"]))
+        self.assertEqual(self.cloud.login_calls, 0)
+        self.assertEqual(coordinator._iot_token, "flow-token")
+        self.assertEqual(set(self.cloud.base_urls), {US})
+
+    async def test_session_stored_without_a_gateway_stays_on_eu(self) -> None:
+        # Every session stored before the gateway was kept was created on
+        # eu-central-1: it is used there, refreshed there, and not migrated
+        entry = _entry({CONF_SESSION: _stored(age=71000)})
+        coordinator = await _setup(entry)
+
+        self.assertEqual(len(self.cloud.refresh_calls), 1)
+        self.assertEqual(self.cloud.login_calls, 0)
+        self.assertEqual(set(self.cloud.base_urls), {None})
+        self.assertEqual(coordinator.api_base_url, EU)
+        stored = entry.data[CONF_SESSION]
+        self.assertEqual(stored["iotToken"], "refreshed-token-1")
+        self.assertNotIn("apiBaseUrl", stored)
 
 
 if __name__ == "__main__":
