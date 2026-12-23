@@ -157,6 +157,16 @@ These pull requests were written for v2.0.4 and ported to v2.1.0, where their au
 | <img src="https://github.com/LoanTB.png?size=80" width="40" alt="LoanTB"> | [LoanTB](https://github.com/LoanTB) | Smart kettle support, with the kettle's properties worked out on a real device ([#17](https://github.com/MarcoM1993/ha-aigostar/pull/17)) |
 | <img src="https://github.com/easly1989.png?size=80" width="40" alt="easly1989"> | [easly1989](https://github.com/easly1989) | Smart fan support, with the fan's properties and cloud lag mapped on a real device ([#21](https://github.com/MarcoM1993/ha-aigostar/pull/21)) |
 
+These forks were ported to v2.2.0's code base, where their authors are credited as co-authors of the commits.
+
+| | Contributor | Contribution |
+|---|---|---|
+| <img src="https://github.com/PBartrina.png?size=80" width="40" alt="PBartrina"> | [PBartrina](https://github.com/PBartrina) | Found why the token refresh always failed, and kept the session across restarts ([#38](https://github.com/MarcoM1993/ha-aigostar/pull/38), [#42](https://github.com/MarcoM1993/ha-aigostar/pull/42)) |
+| <img src="https://github.com/andreazllin.png?size=80" width="40" alt="andreazllin"> | [andreazllin](https://github.com/andreazllin) | Gathered and refined the fork work these ports start from: token refresh fix, stored session, lights with lower-camelCase properties, Spanish and German translations ([#37](https://github.com/MarcoM1993/ha-aigostar/pull/37), [#38](https://github.com/MarcoM1993/ha-aigostar/pull/38), [#40](https://github.com/MarcoM1993/ha-aigostar/pull/40), [#42](https://github.com/MarcoM1993/ha-aigostar/pull/42)) |
+| <img src="https://github.com/Francisco-Rua.png?size=80" width="40" alt="Francisco-Rua"> | [Francisco-Rua](https://github.com/Francisco-Rua) | IoT gateway of the account's region, and white-mode commands split from the brightness ([#39](https://github.com/MarcoM1993/ha-aigostar/pull/39), [#41](https://github.com/MarcoM1993/ha-aigostar/pull/41)) |
+| <img src="https://github.com/davidgomesdev.png?size=80" width="40" alt="davidgomesdev"> | [davidgomesdev](https://github.com/davidgomesdev) | Lights with lower-camelCase properties, found on the A60 RGB CCT bulb ([#40](https://github.com/MarcoM1993/ha-aigostar/pull/40)) |
+| <img src="https://github.com/Toshiuk.png?size=80" width="40" alt="Toshiuk"> | [Toshiuk](https://github.com/Toshiuk) | Bluetooth Mesh lights behind the Smart Mesh Gw, with the mesh downlight's TSL ([#40](https://github.com/MarcoM1993/ha-aigostar/pull/40)) |
+
 ### Reports, device data and ideas
 
 | | Contributor | Contribution |
