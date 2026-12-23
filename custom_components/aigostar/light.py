@@ -25,6 +25,7 @@ and colour bulbs keep colour.
 """
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Collection
 import logging
 from typing import Any
@@ -224,6 +225,10 @@ class AigostarLight(AigostarEntity, LightEntity):
         self._hs_color: tuple[float, float] | None = None  # None until reported or set
         self._color_support: bool | None = None
         self._attr_supported_color_modes = {ColorMode.COLOR_TEMP}
+        # Commands on this bulb run one at a time. Leaving colour mode takes two
+        # requests a cloud round trip apart, and a switch-off or a colour sent in
+        # between would be undone by the second one.
+        self._command_lock = asyncio.Lock()
 
         self._net_type = dev_data.raw_device.get("netType")
         self._reported: set[str] = set()  # every identifier reported so far
@@ -407,7 +412,15 @@ class AigostarLight(AigostarEntity, LightEntity):
         return await super()._async_send(payload)
 
     async def async_turn_on(self, **kwargs: Any) -> None:
+        # The payload is built under the lock too: it depends on the colour mode
+        # and brightness the previous command leaves behind.
+        async with self._command_lock:
+            await self._async_turn_on(**kwargs)
+
+    async def _async_turn_on(self, **kwargs: Any) -> None:
         items: dict[str, Any] = {PROP_SWITCH: 1}
+        # Sent in order; the first one that fails stops the rest
+        requests: list[dict[str, Any]] = [items]
         new_brightness: int | None = None
         new_color_temp_k: int | None = None
         new_hs: tuple[float, float] | None = None
@@ -422,10 +435,31 @@ class AigostarLight(AigostarEntity, LightEntity):
             new_color_temp_k = int(kwargs[ATTR_COLOR_TEMP_KELVIN])
             items[PROP_COLOR_TEMP] = self._kelvin_to_aigo(new_color_temp_k)
             items[PROP_LIGHT_MODE] = LIGHT_MODE_WHITE
-            if new_brightness is not None or self.color_mode == ColorMode.HS:
-                # Leaving colour mode: white mode has its own Brightness, so
-                # carry over the brightness HA is showing.
-                items[PROP_BRIGHTNESS] = self._ha_to_aigo_brightness(target_brightness)
+            if self.color_mode == ColorMode.HS:
+                # Leaving colour mode: white mode has its own Brightness, so send
+                # the requested one or carry over the brightness HA is showing.
+                # Colour firmware was reported to drop properties when several
+                # share a request; split off only Brightness, keeping the
+                # request shapes tested on RGBCCT bulbs in #22.
+                #
+                # Brightness goes first, the order the report came from: that
+                # fork sends Brightness before LightMode and says writing
+                # Brightness switches the bulb to white. The bulb then comes on
+                # (or turns white) at the right brightness, and only the colour
+                # temperature changes a round trip later. Sent second, it would
+                # leave the bulb at its previous white brightness, possibly
+                # full, for that round trip. Not yet checked on hardware.
+                requests.insert(
+                    0,
+                    {
+                        PROP_SWITCH: 1,
+                        PROP_BRIGHTNESS: self._ha_to_aigo_brightness(target_brightness),
+                    },
+                )
+            elif new_brightness is not None:
+                # Already white, or a white-only bulb: one request, as sent
+                # since v1.0.0
+                items[PROP_BRIGHTNESS] = self._ha_to_aigo_brightness(new_brightness)
 
         elif ATTR_HS_COLOR in kwargs and self._supports_hs:
             hue, saturation = kwargs[ATTR_HS_COLOR]
@@ -441,8 +475,9 @@ class AigostarLight(AigostarEntity, LightEntity):
             else:
                 items[PROP_BRIGHTNESS] = self._ha_to_aigo_brightness(new_brightness)
 
-        if not await self._async_send(items):
-            return
+        for request in requests:
+            if not await self._async_send(request):
+                return
 
         self._is_on = True
         if new_brightness is not None:
@@ -456,7 +491,8 @@ class AigostarLight(AigostarEntity, LightEntity):
         self.async_write_ha_state()
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        if not await self._async_send({PROP_SWITCH: 0}):
-            return
-        self._is_on = False
-        self.async_write_ha_state()
+        async with self._command_lock:
+            if not await self._async_send({PROP_SWITCH: 0}):
+                return
+            self._is_on = False
+            self.async_write_ha_state()
