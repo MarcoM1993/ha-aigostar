@@ -91,9 +91,8 @@ class TokenCheckingCloud(FakeCloud):
         self.list_tokens.append(iot_token)
         if iot_token != self.gateway.current_token:
             raise AlibabaIoTError(401, {"code": 401, "message": "request auth error."})
-        # The fake account has the same devices on every gateway: base_url
-        # stays here, so this also works with a FakeCloud that takes none
-        return super()._list_devices(app_key, app_secret, iot_token)
+        # FakeCloud records the gateway of each call in base_urls
+        return super()._list_devices(app_key, app_secret, iot_token, base_url)
 
     def _refresh(self, refresh_token, identity_id, app_key, app_secret, base_url=None):
         # Where FakeCloud fakes the token refresh itself, keep the real one:
@@ -186,6 +185,9 @@ class TestCoordinatorRenewsViaRefresh(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(coordinator._iot_token, "tok1")
             # Rejected once with 401, then retried with the refreshed token
             self.assertEqual(cloud.list_tokens, ["tok", "tok", "tok1"])
+            # The session names no gateway: every accepted call went to the default one
+            self.assertTrue(cloud.base_urls)
+            self.assertEqual(set(cloud.base_urls), {None})
             self.assertTrue(coordinator.last_update_success)
             self.assertTrue(coordinator.data["bulb1"].online)
 
