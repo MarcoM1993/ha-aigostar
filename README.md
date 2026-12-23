@@ -142,6 +142,39 @@ Download the diagnostics: **Settings** → **Devices & services** → **Aigostar
 
 For each device it contains the account metadata (product, category, online state), the properties the cloud reports and any error the cloud returns. For each product it also contains the TSL, the list of properties a new device type needs. Your email, device IDs, device names and Wi-Fi details (BSSID, SSID, MAC and IP addresses) are replaced by `**REDACTED**`, wherever they appear. Have a look at the file before you share it.
 
+## Contributors
+
+Thanks to everyone who helped this integration grow with code, device data, bug reports and testing.
+
+### Code
+
+These pull requests were written for v2.0.4 and ported to v2.1.0, where their authors are credited as co-authors of the commits.
+
+| | Contributor | Contribution |
+|---|---|---|
+| <img src="https://github.com/blappsx.png?size=80" width="40" alt="blappsx"> | [blappsx](https://github.com/blappsx) | RGB color support for RGBCCT bulbs, the starting point of color support ([#20](https://github.com/MarcoM1993/ha-aigostar/pull/20)) |
+| <img src="https://github.com/RTV4.png?size=80" width="40" alt="RTV4"> | [RTV4](https://github.com/RTV4) | RGB polish tested on real RGBCCT bulbs, symmetric brightness conversion ([#22](https://github.com/MarcoM1993/ha-aigostar/pull/22)) |
+| <img src="https://github.com/LoanTB.png?size=80" width="40" alt="LoanTB"> | [LoanTB](https://github.com/LoanTB) | Smart kettle support, with the kettle's properties worked out on a real device ([#17](https://github.com/MarcoM1993/ha-aigostar/pull/17)) |
+| <img src="https://github.com/easly1989.png?size=80" width="40" alt="easly1989"> | [easly1989](https://github.com/easly1989) | Smart fan support, with the fan's properties and cloud lag mapped on a real device ([#21](https://github.com/MarcoM1993/ha-aigostar/pull/21)) |
+
+### Reports, device data and ideas
+
+| | Contributor | Contribution |
+|---|---|---|
+| <img src="https://github.com/PBartrina.png?size=80" width="40" alt="PBartrina"> | [PBartrina](https://github.com/PBartrina) | Root-cause analysis of the verification email that never arrives, which led to the clearer error in v2.2.0 ([#14](https://github.com/MarcoM1993/ha-aigostar/issues/14)) |
+| <img src="https://github.com/humza-hz.png?size=80" width="40" alt="humza-hz"> | [humza-hz](https://github.com/humza-hz) | Reproduced the verification email problem ([#14](https://github.com/MarcoM1993/ha-aigostar/issues/14)) |
+| <img src="https://github.com/Lemckert.png?size=80" width="40" alt="Lemckert"> | [Lemckert](https://github.com/Lemckert) | Asked for smart kettle support ([#15](https://github.com/MarcoM1993/ha-aigostar/issues/15)) |
+| <img src="https://github.com/kiketorres98.png?size=80" width="40" alt="kiketorres98"> | [kiketorres98](https://github.com/kiketorres98) | Found that Bluetooth mesh bulbs behind the Aigostar gateway use different properties ([#16](https://github.com/MarcoM1993/ha-aigostar/issues/16)) |
+| <img src="https://github.com/Toshiuk.png?size=80" width="40" alt="Toshiuk"> | [Toshiuk](https://github.com/Toshiuk) | Shared a fork with mesh bulb support through the Aigostar gateway ([#16](https://github.com/MarcoM1993/ha-aigostar/issues/16)) |
+| <img src="https://github.com/danhealymusic1.png?size=80" width="40" alt="danhealymusic1"> | [danhealymusic1](https://github.com/danhealymusic1) | Asked for RGB color support on color-capable bulbs ([#18](https://github.com/MarcoM1993/ha-aigostar/issues/18)) |
+| <img src="https://github.com/rubenfnsantos-dotcom.png?size=80" width="40" alt="rubenfnsantos-dotcom"> | [rubenfnsantos-dotcom](https://github.com/rubenfnsantos-dotcom) | Shared a fork with HSV color support ([#18](https://github.com/MarcoM1993/ha-aigostar/issues/18)) |
+| <img src="https://github.com/rndm2.png?size=80" width="40" alt="rndm2"> | [rndm2](https://github.com/rndm2) | Raised the question of local control without internet ([#19](https://github.com/MarcoM1993/ha-aigostar/issues/19)) |
+| <img src="https://github.com/msihefi.png?size=80" width="40" alt="msihefi"> | [msihefi](https://github.com/msihefi) | Reported a Bluetooth mesh RGBW ceiling light ([#23](https://github.com/MarcoM1993/ha-aigostar/issues/23)) |
+| <img src="https://github.com/Janschmidt1905-cloud.png?size=80" width="40" alt="Janschmidt1905-cloud"> | [Janschmidt1905-cloud](https://github.com/Janschmidt1905-cloud) | Detailed report on the Smart Mesh Gw and its downlights, which led to gateway handling in v2.2.0 ([#24](https://github.com/MarcoM1993/ha-aigostar/issues/24)) |
+| <img src="https://github.com/jazzvivi2.png?size=80" width="40" alt="jazzvivi2"> | [jazzvivi2](https://github.com/jazzvivi2) | Shared the air fryer's TSL, the basis of the air fryer support in progress ([#25](https://github.com/MarcoM1993/ha-aigostar/issues/25)) |
+| <img src="https://github.com/nicolasjpeg.png?size=80" width="40" alt="nicolasjpeg"> | [nicolasjpeg](https://github.com/nicolasjpeg) | Reported LED strips that are detected but do not switch ([#26](https://github.com/MarcoM1993/ha-aigostar/issues/26)) |
+| <img src="https://github.com/davidaparicioalvarez.png?size=80" width="40" alt="davidaparicioalvarez"> | [davidaparicioalvarez](https://github.com/davidaparicioalvarez) | Detailed report of the 401 "request auth error" on property reads and writes ([#27](https://github.com/MarcoM1993/ha-aigostar/issues/27)) |
+
 ## Support This Project
 
 This integration was built from scratch by reverse engineering the AigoSmart app — no public API, no documentation, just hours of packet sniffing and APK decompilation.
