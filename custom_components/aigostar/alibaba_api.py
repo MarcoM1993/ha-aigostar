@@ -434,7 +434,15 @@ def _resolve_oa_host_sync(auth_code: str, app_key: str, app_secret: str) -> str 
             app_key, app_secret, iot_token=None, api_ver="1.0.2",
             base_url=REGION_API_HOST,
         )
-        oa_host = (result.get("data") or {}).get("oaApiGatewayEndpoint", "")
+        data = result.get("data") or {}
+        # Not used: the gateway is derived from the OA host. Logged so that a
+        # report from outside eu-central-1 can confirm or correct that mapping.
+        # Only these two fields: the answer may identify the account.
+        _LOGGER.debug(
+            "Region discovery: regionId=%r, apiGatewayEndpoint=%r",
+            data.get("regionId"), data.get("apiGatewayEndpoint"),
+        )
+        oa_host = data.get("oaApiGatewayEndpoint", "")
         if oa_host:
             _LOGGER.info("Region discovery: OA host = %s", oa_host)
             return oa_host

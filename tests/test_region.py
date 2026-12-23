@@ -117,8 +117,10 @@ class _Response:
 class FakeHttp:
     """Answers the region, OA login and IoT gateway requests; records every URL."""
 
-    def __init__(self, oa_host: str | None) -> None:
+    def __init__(self, oa_host: str | None, region_fields: dict | None = None) -> None:
         self.oa_host = oa_host
+        # Other fields of the region answer
+        self.region_fields = region_fields or {}
         self.urls: list[str] = []
 
     def urlopen(self, req, timeout=None):
@@ -127,7 +129,10 @@ class FakeHttp:
         if url.endswith("/living/account/region/get"):
             if self.oa_host is None:
                 return _Response({"code": 500, "message": "region lookup failed"})
-            return _Response({"code": 200, "data": {"oaApiGatewayEndpoint": self.oa_host}})
+            return _Response({
+                "code": 200,
+                "data": {"oaApiGatewayEndpoint": self.oa_host, **self.region_fields},
+            })
         if url.endswith("/api/prd/loginbyoauth.json"):
             return _Response(
                 {"data": {"code": 1, "data": {"loginSuccessResult": {"sid": "sid-123456789"}}}}
@@ -186,6 +191,25 @@ class TestLoginUsesTheAccountGateway(unittest.TestCase):
         # The fallback host is the EU host, but a discovered region is no fallback
         self.assertNotIn(SESSION_REGION_FALLBACK, session)
         self.assertEqual(http.urls[-1], f"{EU}/account/createSessionByAuthCode")
+
+    def test_region_answer_is_logged_at_debug_level_and_not_used(self) -> None:
+        http = FakeHttp("living-account.us-east-1.aliyuncs.com", {
+            "regionId": "us-east-1",
+            "apiGatewayEndpoint": "api-iot.us-east-1.example",
+            "identityId": "identity-of-the-account",
+        })
+        with self.assertLogs(API, level="DEBUG") as logs:
+            session = self._login(http)
+
+        lines = [line for line in logs.output if "Region discovery: regionId=" in line]
+        self.assertEqual(len(lines), 1)
+        self.assertTrue(lines[0].startswith("DEBUG:"))
+        self.assertIn("regionId='us-east-1'", lines[0])
+        self.assertIn("apiGatewayEndpoint='api-iot.us-east-1.example'", lines[0])
+        self.assertNotIn("identity-of-the-account", "\n".join(logs.output))
+        # The gateway still comes from the OA host
+        self.assertEqual(session["apiBaseUrl"], US)
+        self.assertEqual(http.urls[-1], f"{US}/account/createSessionByAuthCode")
 
     def test_failed_region_discovery_keeps_the_eu_gateway_and_says_so(self) -> None:
         # The region API answering an error, or answering no OA host
