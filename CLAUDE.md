@@ -131,7 +131,6 @@ custom_components/aigostar/
 ### Branches
 - `main` — stable releases only (tagged `vX.Y.Z`)
 - `dev` — active development; every push that changes the integration publishes a pre-release (tagged `vX.Y.Z-beta.N`)
-- `beta` — no longer used: pre-releases come from `dev`
 
 ### Pre-releases (automated via CI)
 
