@@ -566,9 +566,16 @@ def refresh_iot_token_sync(
     refresh_token: str, identity_id: str, app_key: str, app_secret: str,
 ) -> dict:
     """Renew the iotToken using the refreshToken."""
+    # Like createSessionByAuthCode, checkOrRefreshSession wants its params
+    # wrapped in a "request" object that carries the appKey: sent flat, the
+    # gateway answers code 20050 and every refresh fell back to a full login.
     result = _call_sync(
         PATH_REFRESH,
-        {"refreshToken": refresh_token, "identityId": identity_id},
+        {"request": {
+            "refreshToken": refresh_token,
+            "identityId": identity_id,
+            "appKey": app_key,
+        }},
         app_key, app_secret, iot_token=None, api_ver="1.0.4",
     )
     data = result.get("data") or {}
