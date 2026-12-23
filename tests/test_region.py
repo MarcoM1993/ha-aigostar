@@ -75,6 +75,9 @@ class TestGatewayForOaHost(unittest.TestCase):
             "living-account.cn-shanghai.aliyuncs.com",  # no numbered region id
             "living-account.eu-central.aliyuncs.com",
             "living-account.eu-central-x.aliyuncs.com",
+            # Digits other than ASCII 0-9 are not a region id
+            "living-account.eu-central-\u0661.aliyuncs.com",  # ARABIC-INDIC DIGIT ONE
+            "living-account.us-east-\uff11.aliyuncs.com",  # FULLWIDTH DIGIT ONE
             "evil.example.com/us-east-1",
             "us-east-1x.example.com",
         ):

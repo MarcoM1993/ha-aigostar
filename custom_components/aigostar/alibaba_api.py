@@ -38,8 +38,9 @@ _LOGGER = logging.getLogger(__name__)
 # full_login_sync returns it as apiBaseUrl.
 BASE_URL     = "https://eu-central-1.api-iot.aliyuncs.com"
 IOT_GATEWAY_URL_TEMPLATE = "https://{region}.api-iot.aliyuncs.com"
-# An Alibaba Cloud region id as it appears in a host name: eu-central-1, us-east-1, ap-southeast-1
-REGION_ID_RE = re.compile(r"[a-z]{2,}-[a-z]+-\d+")
+# An Alibaba Cloud region id as it appears in a host name: eu-central-1, us-east-1, ap-southeast-1.
+# ASCII only: in a str pattern \d would also match Arabic-Indic or fullwidth digits.
+REGION_ID_RE = re.compile(r"[a-z]{2,}-[a-z]+-[0-9]+")
 PATH_GET     = "/thing/properties/get"
 PATH_SET     = "/thing/properties/set"
 PATH_TSL     = "/thing/tsl/get"
