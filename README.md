@@ -87,6 +87,8 @@ The fan also reports `CuTemperature`. It is **not** exposed: the probe sits next
 `K` is the fryer's power state: 0 standby, 1 setting, 2 running. The cooking switch is on only while the fryer reports 2 (running): 1 shows as off. Turning it on sends 2, turning it off sends 0. The fryer starts with the program, temperature and times it has at that moment, so set those first. The temperature and times show what the fryer reports, even outside the ranges above (0 min, for example, is shown as 0 min, not 1). Values you set are rounded to the step and kept within the ranges.
 
 > **Warning: turning Cooking on from Home Assistant starts the air fryer's heating element remotely**, exactly like the AigoSmart app does, with nobody necessarily next to it. Before you turn it on, make sure the basket is in place with food in it and nothing is on top of or against the fryer. Be careful with automations and voice assistants that can turn it on.
+>
+> Voice assistants can turn it on without you choosing to expose it: when **Expose new entities** is on for Assist, or for Alexa or Google Assistant through Home Assistant Cloud, Home Assistant exposes new `switch` entities automatically, the Cooking switch included. To keep it away from voice control, open **Settings** → **Voice assistants** → **Expose** and stop exposing the Cooking switch to each assistant.
 
 Fans, kettles and air fryers were shown as (non-working) lights by earlier versions. Those light entities are removed automatically after the update, as soon as each device is online and reports its properties. In the same way, if a device that has never reported is first guessed wrong from its category or name, the wrong entities are replaced as soon as its properties show what it is.
 
