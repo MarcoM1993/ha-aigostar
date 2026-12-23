@@ -324,19 +324,22 @@ class AigostarLight(AigostarEntity, LightEntity):
             new_color_temp_k = int(kwargs[ATTR_COLOR_TEMP_KELVIN])
             items[PROP_COLOR_TEMP] = self._kelvin_to_aigo(new_color_temp_k)
             items[PROP_LIGHT_MODE] = LIGHT_MODE_WHITE
-            if new_brightness is not None or self.color_mode == ColorMode.HS:
-                # White mode has its own Brightness: send the requested one or,
-                # when leaving colour mode, the brightness HA is showing. It goes
-                # in a second request, once the bulb is white: firmware has been
-                # reported to drop properties when Brightness shares a request
-                # with LightMode, and each request alone has a shape tested on
-                # RGBCCT bulbs.
+            if self.color_mode == ColorMode.HS:
+                # Leaving colour mode: white mode has its own Brightness, so send
+                # the requested one or carry over the brightness HA is showing.
+                # Colour firmware was reported to drop properties when several
+                # share a request; split off only Brightness, keeping the
+                # request shapes tested on RGBCCT bulbs in #22.
                 requests.append(
                     {
                         PROP_SWITCH: 1,
                         PROP_BRIGHTNESS: self._ha_to_aigo_brightness(target_brightness),
                     }
                 )
+            elif new_brightness is not None:
+                # Already white, or a white-only bulb: one request, as sent
+                # since v1.0.0
+                items[PROP_BRIGHTNESS] = self._ha_to_aigo_brightness(new_brightness)
 
         elif ATTR_HS_COLOR in kwargs and self._supports_hs:
             hue, saturation = kwargs[ATTR_HS_COLOR]

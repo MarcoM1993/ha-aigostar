@@ -246,7 +246,7 @@ class TestLightColor(unittest.IsolatedAsyncioTestCase):
             await white.async_turn_on(hs_color=(0, 100), brightness=255)
             self.assertEqual(cloud.set_calls[-1], ("white", {"LightSwitch": 1, "Brightness": 100}))
 
-    async def test_brightness_never_shares_a_request_with_a_mode(self) -> None:
+    async def test_brightness_is_split_off_only_when_leaving_colour_mode(self) -> None:
         cloud = FakeCloud(
             [{"iotId": "rgb", "status": 1}, {"iotId": "white", "status": 1}],
             {"rgb": dict(RGB_PROPS), "white": dict(WHITE_PROPS)},
@@ -269,17 +269,34 @@ class TestLightColor(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(rgb.color_temp_kelvin, 6500)
             self.assertEqual(rgb.brightness, 128)
 
+            # Already white: one request, as since v1.0.0
+            await rgb.async_turn_on(color_temp_kelvin=2700, brightness=255)
+            self.assertEqual(
+                cloud.set_calls[-1],
+                ("rgb", {
+                    "LightSwitch": 1,
+                    "ColorTemperature": 0,
+                    "LightMode": 0,
+                    "Brightness": 100,
+                }),
+            )
+
             # ... and on a white-only bulb
+            before = len(cloud.set_calls)
             await white.async_turn_on(color_temp_kelvin=2700, brightness=255)
             self.assertEqual(
-                cloud.set_calls[-2:],
+                cloud.set_calls[before:],
                 [
-                    ("white", {"LightSwitch": 1, "ColorTemperature": 0, "LightMode": 0}),
-                    ("white", {"LightSwitch": 1, "Brightness": 100}),
+                    ("white", {
+                        "LightSwitch": 1,
+                        "ColorTemperature": 0,
+                        "LightMode": 0,
+                        "Brightness": 100,
+                    }),
                 ],
             )
 
-            # Every other command still fits in one request (rgb is white now)
+            # Every other command fits in one request too (rgb is white now)
             for light, kwargs in (
                 (rgb, {"color_temp_kelvin": 3500}),
                 (rgb, {"brightness": 128}),
@@ -293,10 +310,6 @@ class TestLightColor(unittest.IsolatedAsyncioTestCase):
                 before = len(cloud.set_calls)
                 await light.async_turn_on(**kwargs)
                 self.assertEqual(len(cloud.set_calls), before + 1, kwargs)
-
-            for iot_id, items in cloud.set_calls:
-                if "Brightness" in items:
-                    self.assertEqual(set(items), {"LightSwitch", "Brightness"}, items)
 
     async def test_failed_request_stops_the_command(self) -> None:
         offline = AlibabaIoTError(9201, {"code": 9201, "message": "device offline"})
