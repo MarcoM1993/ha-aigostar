@@ -115,6 +115,16 @@ Click the button above, or manually:
 5. Click **Add**, then find **Aigostar Smart Lights** in the list and install it
 6. Restart Home Assistant
 
+### Beta versions
+
+Every change merged for the next release is published as a pre-release (`vX.Y.Z-beta.N`) before it reaches a stable version. To help test them:
+
+1. Go to **Settings** → **Devices & services** → **HACS**, open the **Aigostar Smart** device and enable its **Pre-release** switch entity (it is disabled by default)
+2. Turn the switch on: the update to the latest pre-release shows up in **Settings** → **Updates** (if it does not, open the repository in HACS and choose **⋮** → **Update information**)
+3. Install it and restart Home Assistant
+
+When the stable version comes out, HACS offers it as an update. Turn the switch off to go back to stable versions only. Pre-releases may have bugs: if something does not work, open an issue with the diagnostics attached (see [Reporting a device or a problem](#reporting-a-device-or-a-problem)).
+
 ### Manual
 
 1. Download or clone this repository

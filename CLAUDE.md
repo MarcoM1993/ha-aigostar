@@ -130,8 +130,17 @@ custom_components/aigostar/
 
 ### Branches
 - `main` — stable releases only (tagged `vX.Y.Z`)
-- `beta` — pre-releases for testing (tagged `vX.Y.Z-beta.N`)
-- `dev` — active development
+- `dev` — active development; every push that changes the integration publishes a pre-release (tagged `vX.Y.Z-beta.N`)
+- `beta` — no longer used: pre-releases come from `dev`
+
+### Pre-releases (automated via CI)
+
+`.github/workflows/prerelease.yml` publishes GitHub pre-releases, which HACS offers only to users who turn on the repository's "Pre-release" switch entity (README, "Beta versions"):
+- A push to `dev` that touches `custom_components/` (or the workflow itself) gives `vX.Y.Z-beta.N`. A manual run (`gh workflow run prerelease.yml --ref <branch>`, possible once the workflow is on `main`) gives `vX.Y.Z-alpha.N` on any other branch and a beta on `dev`.
+- `X.Y.Z` is the version the next stable release will get, with the same bump rules as `release.yml`; `N` follows the highest existing tag for that version and channel.
+- The unit tests run first; no pre-release is published when they fail, or when `custom_components/` is the same as in the last stable tag (this covers the push to `dev` that follows each release).
+- The tag points to a `chore(release): vX.Y.Z-beta.N` commit that only sets that version in `manifest.json` and is on no branch: `dev` keeps the stable version, and `release.yml` (which runs `git describe` on `main`) never sees pre-release tags.
+- HACS takes the most recent release, pre-releases included when the switch is on: an alpha published after a beta replaces it on test instances until the next push to `dev`.
 
 ### Release Process (automated via CI)
 
