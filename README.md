@@ -115,7 +115,7 @@ The integration uses the same 5-step login flow as the AigoSmart Android app (re
 
 1. **UC Login** — authenticate with email/password on Aigostar User Center
 2. **UC Authorize** — obtain an authorization code
-3. **Region Discovery** — resolve the correct EU OAuth API gateway
+3. **Region Discovery** — resolve the account's region: its OAuth gateway and the IoT gateway every later call goes to
 4. **OAuth Login** — exchange the authCode for an OA session ID
 5. **IoT Session** — exchange the session ID for an iotToken
 

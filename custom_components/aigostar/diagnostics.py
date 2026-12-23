@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Awaitable, Callable, Collection, Mapping
 from typing import Any
+from urllib.parse import urlsplit
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -201,6 +202,8 @@ async def async_get_config_entry_diagnostics(
     return scrub_identifiers(
         {
             "last_update_success": getattr(coordinator, "last_update_success", None),
+            # The account's region: which IoT gateway the integration talks to
+            "iot_gateway": urlsplit(coordinator.api_base_url).hostname,
             "products": product_entries,
             "devices": device_entries,
         },

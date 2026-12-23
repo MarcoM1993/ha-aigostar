@@ -19,9 +19,20 @@ CONF_PASSWORD    = "password"
 # (which can ask for an email verification code). Written back on every renewal.
 CONF_SESSION     = "session"
 
+# Set by full_login_sync, not a cloud field: the session's gateway is the
+# eu-central-1 fallback because region discovery failed. Setup does not reuse
+# such a session, so the next start logs in again and retries the discovery.
+SESSION_REGION_FALLBACK = "regionFallback"
+
 # Session fields kept in the config entry, named as the cloud names them. A
 # field the integration needs again after a restart is added here.
-STORED_SESSION_KEYS = ("iotToken", "refreshToken", "identityId", "iotTokenExpire")
+# apiBaseUrl is the IoT gateway the session was created on (full_login_sync):
+# the session exists only there (error 26101). A session stored without it was
+# created on eu-central-1, the API client's default gateway.
+STORED_SESSION_KEYS = (
+    "iotToken", "refreshToken", "identityId", "iotTokenExpire", "apiBaseUrl",
+    SESSION_REGION_FALLBACK,
+)
 # Kept with them, not a cloud field: when the iotToken was obtained (Unix time)
 SESSION_ISSUED_AT = "issuedAt"
 

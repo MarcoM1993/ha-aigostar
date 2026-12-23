@@ -193,7 +193,9 @@ class TestThingTslApi(unittest.TestCase):
     def test_falls_back_to_the_next_api_version_and_decodes_json(self) -> None:
         calls: list[str] = []
 
-        def fake_call(path, params, app_key, app_secret, iot_token, api_ver="1.0.0"):
+        def fake_call(
+            path, params, app_key, app_secret, iot_token, api_ver="1.0.0", base_url=None,
+        ):
             calls.append(api_ver)
             if api_ver == "1.0.2":
                 raise AlibabaIoTError(460, {"code": 460})

@@ -119,8 +119,10 @@ class AigostarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def _finish_login(self, session: dict, user_input: dict) -> FlowResult:
         """Complete the login: list devices and create config entry."""
+        # The session exists only on the IoT gateway of the account's region
         devices = await self.hass.async_add_executor_job(
             list_devices_sync, APP_KEY, APP_SECRET, session["iotToken"],
+            session.get("apiBaseUrl"),
         )
         _LOGGER.info("Aigostar: login OK, %d devices found", len(devices))
 
