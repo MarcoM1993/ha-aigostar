@@ -56,14 +56,14 @@ class FakeCloud:
             "identityId": "identity-1",
         }
 
-    def _refresh(self, refresh_token, identity_id, app_key, app_secret):
+    def _refresh(self, refresh_token, identity_id, app_key, app_secret, **_kwargs):
         self.refresh_calls.append((refresh_token, identity_id))
         if self.refresh_error is not None:
             raise self.refresh_error
         n = len(self.refresh_calls)
         return self._new_session(f"refreshed-token-{n}", f"refreshed-refresh-{n}")
 
-    def _login(self, email, password, app_key, app_secret, security_code=""):
+    def _login(self, email, password, app_key, app_secret, security_code="", **_kwargs):
         self.login_calls += 1
         if self.login_error is not None:
             raise self.login_error

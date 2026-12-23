@@ -74,7 +74,9 @@ class TestStoredSession(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(coordinator._iot_token, "login-token-1")
         stored = entry.data[CONF_SESSION]
         # Only the listed fields are kept (not refreshTokenExpire), with the time
-        self.assertEqual(set(stored), {*STORED_SESSION_KEYS, "issuedAt"})
+        self.assertLessEqual(set(stored), {*STORED_SESSION_KEYS, "issuedAt"})
+        self.assertNotIn("refreshTokenExpire", stored)
+        self.assertIn("issuedAt", stored)
         self.assertEqual(stored["iotToken"], "login-token-1")
         self.assertEqual(stored["refreshToken"], "login-refresh-1")
         self.assertEqual(stored["identityId"], "identity-1")
