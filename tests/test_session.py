@@ -30,7 +30,7 @@ from custom_components.aigostar.coordinator import AigostarCoordinator  # noqa: 
 
 DEVICES = [{"iotId": "bulb", "nickName": "Kitchen", "status": 1}]
 PROPS = {"bulb": {"LightSwitch": 1, "Brightness": 50, "ColorTemperature": 0}}
-# What refreshes answer today: checkOrRefreshSession refuses the request
+# A token refresh the cloud turns down (checkOrRefreshSession answering 20050)
 REFRESH_REFUSED = AlibabaIoTError(20050, {"code": 20050, "message": "request required"})
 
 
