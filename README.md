@@ -84,7 +84,7 @@ The fan also reports `CuTemperature`. It is **not** exposed: the probe sits next
 | Flip food alert | `sensor.*` | `Z` |
 | Lid open alert | `sensor.*` | `G` |
 
-`K` is the fryer's power state: 0 standby, 1 setting, 2 running. The cooking switch is on only while the fryer reports 2 (running): 1 shows as off. Turning it on sends 2, turning it off sends 0. The fryer starts with the program, temperature and times it has at that moment, so set those first.
+`K` is the fryer's power state: 0 standby, 1 setting, 2 running. The cooking switch is on only while the fryer reports 2 (running): 1 shows as off. Turning it on sends 2, turning it off sends 0. The fryer starts with the program, temperature and times it has at that moment, so set those first. The temperature and times show what the fryer reports, even outside the ranges above (0 min, for example, is shown as 0 min, not 1). Values you set are rounded to the step and kept within the ranges.
 
 > **Warning: turning Cooking on from Home Assistant starts the air fryer's heating element remotely**, exactly like the AigoSmart app does, with nobody necessarily next to it. Before you turn it on, make sure the basket is in place with food in it and nothing is on top of or against the fryer. Be careful with automations and voice assistants that can turn it on.
 

@@ -189,12 +189,35 @@ class TestAirFryer(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(sensors["fryer_flip_food"].native_value, "flip")
             self.assertEqual(sensors["fryer_lid"].native_value, "open")
 
-            # Out-of-range readings are clamped into the entity's range
-            cloud.props["fryer"].update(W=0, T=0, Y=2000)
+    async def test_readings_are_shown_as_reported(self) -> None:
+        cloud = _fryer_cloud()
+        with cloud:
+            coord, platforms = await _setup()
+            numbers = platforms["number"]
+
+            # Readings outside the TSL range are not clamped: a clamped reading
+            # would show a setting the fryer does not have
+            cloud.props["fryer"].update(W=0, T=0, F=45, Y=2000)
             await coord.async_refresh()
-            self.assertEqual(platforms["number"]["fryer_temperature"].native_value, 80)
-            self.assertEqual(platforms["number"]["fryer_cook_time"].native_value, 1)
-            self.assertEqual(platforms["number"]["fryer_delay_start"].native_value, 960)
+            self.assertEqual(numbers["fryer_temperature"].native_value, 0)
+            self.assertEqual(numbers["fryer_cook_time"].native_value, 0)
+            self.assertEqual(numbers["fryer_flip_reminder"].native_value, 45)
+            self.assertEqual(numbers["fryer_delay_start"].native_value, 2000)
+
+            # Nor snapped to the step, nor cut at the maximum (say, a keep-warm
+            # program longer than the 60 min the TSL lists)
+            cloud.props["fryer"].update(W=185, T=120)
+            await coord.async_refresh()
+            self.assertEqual(numbers["fryer_temperature"].native_value, 185)
+            self.assertEqual(numbers["fryer_cook_time"].native_value, 120)
+
+            # Commands are still rounded and clamped into the TSL range
+            await numbers["fryer_cook_time"].async_set_native_value(120)
+            self.assertEqual(cloud.set_calls[-1], ("fryer", {"T": 60}))
+            self.assertEqual(numbers["fryer_cook_time"].native_value, 60)
+            await numbers["fryer_temperature"].async_set_native_value(0)
+            self.assertEqual(cloud.set_calls[-1], ("fryer", {"W": 80}))
+            self.assertEqual(numbers["fryer_temperature"].native_value, 80)
 
     async def test_commands(self) -> None:
         cloud = _fryer_cloud()

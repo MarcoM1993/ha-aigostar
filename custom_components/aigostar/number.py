@@ -50,6 +50,9 @@ class AigostarNumberDescription:
     device_class: str | None = None
     mode: str = NumberMode.AUTO
     grace_seconds: float = COMMAND_SHADOW_GRACE_SECONDS
+    # Clamp readings into min_value..max_value. False shows the value as the
+    # device reports it, even outside the range. Commands are always clamped.
+    clamp_readings: bool = True
 
 
 NUMBERS: dict[str, tuple[AigostarNumberDescription, ...]] = {
@@ -67,6 +70,9 @@ NUMBERS: dict[str, tuple[AigostarNumberDescription, ...]] = {
             grace_seconds=FAN_COMMAND_GRACE_SECONDS,
         ),
     ),
+    # The fryer's readings are not clamped: a clamped reading would show a
+    # setting the fryer does not have (W=0 as 80 °C, T=0 as 1 min), and users
+    # check these values before starting it remotely
     DEVICE_TYPE_AIR_FRYER: (
         AigostarNumberDescription(
             key="temperature",
@@ -78,6 +84,7 @@ NUMBERS: dict[str, tuple[AigostarNumberDescription, ...]] = {
             step=FRYER_TEMP_STEP,
             unit=UnitOfTemperature.CELSIUS,
             device_class=NumberDeviceClass.TEMPERATURE,
+            clamp_readings=False,
         ),
         AigostarNumberDescription(
             key="cook_time",
@@ -88,6 +95,7 @@ NUMBERS: dict[str, tuple[AigostarNumberDescription, ...]] = {
             max_value=FRYER_MAX_TIME,
             unit=UnitOfTime.MINUTES,
             device_class=NumberDeviceClass.DURATION,
+            clamp_readings=False,
         ),
         # Flip reminder timer, minutes (0 presumably means no reminder)
         AigostarNumberDescription(
@@ -99,6 +107,7 @@ NUMBERS: dict[str, tuple[AigostarNumberDescription, ...]] = {
             max_value=FRYER_MAX_FLIP_TIMER,
             unit=UnitOfTime.MINUTES,
             device_class=NumberDeviceClass.DURATION,
+            clamp_readings=False,
         ),
         # Delay before cooking starts, minutes (up to 16 h)
         AigostarNumberDescription(
@@ -111,6 +120,7 @@ NUMBERS: dict[str, tuple[AigostarNumberDescription, ...]] = {
             unit=UnitOfTime.MINUTES,
             device_class=NumberDeviceClass.DURATION,
             mode=NumberMode.BOX,
+            clamp_readings=False,
         ),
     ),
 }
@@ -175,7 +185,9 @@ class AigostarPropertyNumber(AigostarEntity, NumberEntity):
         if self._description.prop in props:
             value = to_int(props[self._description.prop])
             if value is not None:
-                self._value = self._clamp(value)
+                if self._description.clamp_readings:
+                    value = self._clamp(value)
+                self._value = value
 
     async def async_set_native_value(self, value: float) -> None:
         description = self._description
