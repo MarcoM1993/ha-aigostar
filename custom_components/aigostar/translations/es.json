@@ -44,6 +44,74 @@
     "number": {
       "auto_off_timer": {
         "name": "Apagado automático"
+      },
+      "cooking_temperature": {
+        "name": "Temperatura"
+      },
+      "cooking_time": {
+        "name": "Tiempo de cocción"
+      },
+      "flip_reminder": {
+        "name": "Recordatorio para dar la vuelta"
+      },
+      "delay_start": {
+        "name": "Inicio diferido"
+      }
+    },
+    "select": {
+      "program": {
+        "name": "Programa",
+        "state": {
+          "default": "Predeterminado",
+          "cake": "Pastel",
+          "fries": "Patatas fritas",
+          "shrimp": "Gambas",
+          "chicken_leg": "Muslo de pollo",
+          "steak": "Filete",
+          "pork_chop": "Chuleta de cerdo",
+          "fish": "Pescado",
+          "keep_warm": "Mantener caliente",
+          "preheat": "Precalentamiento",
+          "diy": "Personalizado"
+        }
+      }
+    },
+    "sensor": {
+      "fryer_status": {
+        "name": "Estado",
+        "state": {
+          "standby": "En espera",
+          "setting": "Configurando",
+          "running": "Cocinando"
+        }
+      },
+      "fryer_error": {
+        "name": "Error",
+        "state": {
+          "ok": "OK",
+          "ntc_open": "Sonda de temperatura en circuito abierto",
+          "ntc_short": "Sonda de temperatura en cortocircuito",
+          "other": "Otro error"
+        },
+        "state_attributes": {
+          "code": {
+            "name": "Código de error"
+          }
+        }
+      },
+      "flip_food": {
+        "name": "Dar la vuelta a la comida",
+        "state": {
+          "idle": "No es necesario",
+          "flip": "Dar la vuelta ahora"
+        }
+      },
+      "lid": {
+        "name": "Tapa",
+        "state": {
+          "closed": "Cerrada",
+          "open": "Abierta"
+        }
       }
     },
     "switch": {
@@ -52,6 +120,9 @@
       },
       "key_beep": {
         "name": "Sonido de las teclas"
+      },
+      "cooking": {
+        "name": "Cocción"
       }
     }
   },
