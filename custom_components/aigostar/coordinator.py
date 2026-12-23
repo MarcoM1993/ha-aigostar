@@ -179,6 +179,17 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
             < TOKEN_REFRESH_FAILURE_COOLDOWN_SECONDS
         )
 
+    def _start_refresh_cooldown(self, refused_token: str, exc: Exception) -> None:
+        """Renew nothing before the cooldown ends: the device list refused a login's token.
+
+        Only while that token is still the current one, so a renewal another
+        call made in the meantime is left alone. There is no await in here, so
+        no other task can run between the check and the two writes.
+        """
+        if self._iot_token == refused_token:
+            self._last_refresh_failure_mono = time.monotonic()
+            self._last_refresh_error = exc
+
     def _async_store_session(self) -> None:
         """Keep the session in the config entry, so that the next start can reuse it."""
         stored = session_to_store(self._session, self._token_created)
@@ -319,11 +330,13 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
                     self._on_account_gateway(func), *args, new_token
                 )
             except AlibabaIoTError as retry_exc:
-                if not (
-                    relogin_if_refresh_refused
-                    and renewed_by_refresh
-                    and retry_exc.code in AUTH_ERROR_CODES
-                ):
+                if not (relogin_if_refresh_refused and retry_exc.code in AUTH_ERROR_CODES):
+                    raise
+                if not renewed_by_refresh:
+                    # The token came from a full login (the refresh failed, here
+                    # or in a concurrent call) and the device list refuses it
+                    # too: no login at every poll, wait for the cooldown
+                    self._start_refresh_cooldown(new_token, retry_exc)
                     raise
                 return await self._async_relogin_and_retry(func, args, new_token, retry_exc.code)
 
@@ -353,8 +366,7 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
             if exc.code in AUTH_ERROR_CODES:
                 # Refused after a new login as well: renew nothing before the
                 # cooldown ends, instead of a login at every poll
-                self._last_refresh_failure_mono = time.monotonic()
-                self._last_refresh_error = exc
+                self._start_refresh_cooldown(token, exc)
             raise
 
     # ------------------------------------------------------------------

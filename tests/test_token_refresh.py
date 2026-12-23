@@ -355,9 +355,8 @@ class TestRefreshedTokenRefused(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.cloud.login_calls, 0)
         self.assertTrue(coordinator.last_update_success)
 
-    async def test_refused_token_after_a_failed_refresh_means_no_second_login(self) -> None:
-        # Unchanged: the refresh fails, the login answers, its token is refused
-        # too. The call fails once, without another login.
+    async def test_login_token_refused_after_a_failed_refresh_waits_for_the_cooldown(self) -> None:
+        # The refresh fails, the login answers, and its token is refused too
         _, _, coordinator = await async_setup_coordinator()
         self.cloud.valid_tokens.clear()
         self.cloud.refresh_error = AlibabaIoTError(20050, {"code": 20050})
@@ -367,6 +366,32 @@ class TestRefreshedTokenRefused(unittest.IsolatedAsyncioTestCase):
             await coordinator.async_refresh()
         self.assertEqual(len(self.cloud.refresh_calls), 1)
         self.assertEqual(self.cloud.login_calls, 1)
+
+        # Not a refresh and a login at every poll: nothing before the cooldown ends
+        for _ in range(3):
+            with self.assertRaises(UpdateFailed):
+                await coordinator.async_refresh()
+        self.assertEqual(len(self.cloud.refresh_calls), 1)
+        self.assertEqual(self.cloud.login_calls, 1)
+
+        # Then one more refresh and login, and the cooldown again
+        self._end_the_cooldown(coordinator)
+        for _ in range(2):
+            with self.assertRaises(UpdateFailed):
+                await coordinator.async_refresh()
+        self.assertEqual(len(self.cloud.refresh_calls), 2)
+        self.assertEqual(self.cloud.login_calls, 2)
+
+    async def test_login_token_accepted_after_a_failed_refresh_starts_no_cooldown(self) -> None:
+        # The usual path is unchanged: refresh fails, the login's token works
+        _, _, coordinator = await async_setup_coordinator()
+        self.cloud.valid_tokens.clear()
+        self.cloud.refresh_error = AlibabaIoTError(20050, {"code": 20050})
+
+        await coordinator.async_refresh()
+        self.assertTrue(coordinator.last_update_success)
+        self.assertEqual(self.cloud.login_calls, 1)
+        self.assertFalse(coordinator._in_refresh_cooldown())
 
 
 if __name__ == "__main__":
