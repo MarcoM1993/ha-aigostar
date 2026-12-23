@@ -162,6 +162,30 @@ class TestDiagnostics(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('"pw"', dumped)
         self.assertEqual(diag["products"]["pk_bulb"]["tsl"]["desc"], f"owned by {REDACTED}")
 
+    async def test_stored_session_secrets_are_scrubbed_wherever_they_appear(self) -> None:
+        self.entry.data = {
+            "email": "u@example.com",
+            "password": "pw",
+            "session": {
+                "iotToken": "secret-iot-token",
+                "refreshToken": "secret-refresh-token",
+                "identityId": "secret-identity",
+                "iotTokenExpire": 72000,
+                "issuedAt": 1766500000.0,
+            },
+        }
+        self.cloud.tsl["pk_bulb"] = dict(BULB_TSL, desc="token secret-iot-token")
+        self.cloud.get_errors["bulb_b"] = ValueError("refused: secret-refresh-token")
+        diag = await async_get_config_entry_diagnostics(self.hass, self.entry)
+        dumped = json.dumps(diag)
+
+        for secret in ("secret-iot-token", "secret-refresh-token", "secret-identity"):
+            self.assertNotIn(secret, dumped)
+        self.assertEqual(diag["products"]["pk_bulb"]["tsl"]["desc"], f"token {REDACTED}")
+        bulb_b = next(d for d in diag["devices"] if "cloud_properties_error" in d
+                      and d["cloud_properties_error"].get("error") == "ValueError")
+        self.assertEqual(bulb_b["cloud_properties_error"]["message"], f"refused: {REDACTED}")
+
 
 class TestThingTslApi(unittest.TestCase):
     CALL = "custom_components.aigostar.alibaba_api._call_sync"
@@ -169,7 +193,9 @@ class TestThingTslApi(unittest.TestCase):
     def test_falls_back_to_the_next_api_version_and_decodes_json(self) -> None:
         calls: list[str] = []
 
-        def fake_call(path, params, app_key, app_secret, iot_token, api_ver="1.0.0"):
+        def fake_call(
+            path, params, app_key, app_secret, iot_token, api_ver="1.0.0", base_url=None,
+        ):
             calls.append(api_ver)
             if api_ver == "1.0.2":
                 raise AlibabaIoTError(460, {"code": 460})

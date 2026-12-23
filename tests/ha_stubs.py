@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from enum import IntFlag
 import sys
+from types import MappingProxyType
 import types
 
 
@@ -100,6 +101,15 @@ def install_ha_stubs() -> None:
     class ConfigEntriesManager:
         def __init__(self) -> None:
             self.forwarded_platforms: list[str] = []
+            self.entry_updates = 0
+
+        def async_update_entry(self, entry, *, data=None) -> bool:
+            """Like Home Assistant: the new data replaces the old, read-only."""
+            if data is None or dict(data) == dict(entry.data):
+                return False
+            entry.data = MappingProxyType(dict(data))
+            self.entry_updates += 1
+            return True
 
         async def async_forward_entry_setups(self, entry, platforms) -> None:
             self.forwarded_platforms = list(platforms)
