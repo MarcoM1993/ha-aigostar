@@ -82,7 +82,13 @@
         "state": {
           "standby": "En espera",
           "setting": "Configurando",
-          "running": "Cocinando"
+          "running": "Cocinando",
+          "other": "Otro"
+        },
+        "state_attributes": {
+          "code": {
+            "name": "Código de estado"
+          }
         }
       },
       "fryer_error": {

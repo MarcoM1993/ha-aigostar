@@ -87,6 +87,7 @@ FRYER_STATES = {
     FRYER_POWER_SETTING: "setting",
     FRYER_POWER_RUNNING: "running",
 }
+FRYER_STATE_OTHER = "other"  # any other power state, shown with the raw code
 FRYER_PROGRAMS = {
     1: "default",
     2: "cake",

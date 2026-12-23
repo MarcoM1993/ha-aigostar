@@ -74,12 +74,12 @@ The fan also reports `CuTemperature`. It is **not** exposed: the probe sits next
 | Control | Entity | TSL property |
 |---|---|---|
 | Cooking on / off | `switch.*` | `K` |
-| Program: Default, Cake, Fries, Shrimp, Chicken leg, Steak, Pork chop, Fish, Keep warm, Preheat, DIY | `select.*` | `M` |
+| Program: Default, Cake, Fries, Shrimp, Chicken leg, Steak, Pork chop, Fish, Keep warm, Preheat, DIY (a program code not in this list shows as unknown) | `select.*` | `M` |
 | Temperature, 80-200 °C in steps of 10 | `number.*` | `W` |
 | Cook time, 1-60 min | `number.*` | `T` |
 | Flip reminder, 0-30 min | `number.*` | `F` |
 | Delay start, 0-960 min | `number.*` | `Y` |
-| Status: Standby, Setting up, Cooking | `sensor.*` | `K` |
+| Status: Standby, Setting up, Cooking, other (raw code in the `code` attribute) | `sensor.*` | `K` |
 | Error: OK, temperature probe open circuit (225) or short circuit (226), other (raw code in the `code` attribute) | `sensor.*` (diagnostic) | `E` |
 | Flip food alert | `sensor.*` | `Z` |
 | Lid open alert | `sensor.*` | `G` |

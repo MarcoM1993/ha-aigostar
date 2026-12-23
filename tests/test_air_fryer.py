@@ -139,6 +139,10 @@ class TestAirFryer(unittest.IsolatedAsyncioTestCase):
 
             sensors = platforms["sensor"]
             self.assertEqual(sensors["fryer_status"].native_value, "standby")
+            self.assertEqual(sensors["fryer_status"].extra_state_attributes, {"code": 0})
+            self.assertEqual(
+                sensors["fryer_status"]._attr_options, ["standby", "setting", "running", "other"]
+            )
             self.assertEqual(sensors["fryer_error"].native_value, "ok")
             self.assertEqual(sensors["fryer_error"].extra_state_attributes, {"code": 0})
             self.assertEqual(sensors["fryer_error"]._attr_entity_category, "diagnostic")
@@ -162,6 +166,7 @@ class TestAirFryer(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(platforms["select"]["fryer_program"].current_option, "chicken_leg")
             self.assertEqual(platforms["number"]["fryer_temperature"].native_value, 200)
             self.assertEqual(sensors["fryer_status"].native_value, "running")
+            self.assertEqual(sensors["fryer_status"].extra_state_attributes, {"code": 2})
             self.assertEqual(sensors["fryer_flip_food"].native_value, "flip")
             self.assertEqual(sensors["fryer_lid"].native_value, "open")
             self.assertEqual(sensors["fryer_error"].native_value, "ntc_open")
@@ -180,14 +185,37 @@ class TestAirFryer(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(sensors["fryer_error"].native_value, "other")
             self.assertEqual(sensors["fryer_error"].extra_state_attributes, {"code": 99})
 
-            # Garbage or unknown values keep the last good state
-            cloud.props["fryer"].update(K="garbage", M=42, Z=None, G="maybe")
+            # Garbage keeps the last good state
+            cloud.props["fryer"].update(K="garbage", M="garbage", W=None, Z=None, G="maybe")
             await coord.async_refresh()
             self.assertFalse(cooking.is_on)
             self.assertEqual(sensors["fryer_status"].native_value, "setting")
+            self.assertEqual(sensors["fryer_status"].extra_state_attributes, {"code": 1})
             self.assertEqual(platforms["select"]["fryer_program"].current_option, "chicken_leg")
+            self.assertEqual(platforms["number"]["fryer_temperature"].native_value, 200)
             self.assertEqual(sensors["fryer_flip_food"].native_value, "flip")
             self.assertEqual(sensors["fryer_lid"].native_value, "open")
+
+            # A running fryer moving to a power state the TSL does not list:
+            # the switch reads off and the status no longer says running
+            cloud.props["fryer"]["K"] = 2
+            await coord.async_refresh()
+            self.assertTrue(cooking.is_on)
+            cloud.props["fryer"]["K"] = 3
+            await coord.async_refresh()
+            self.assertFalse(cooking.is_on)
+            self.assertEqual(sensors["fryer_status"].native_value, "other")
+            self.assertEqual(sensors["fryer_status"].extra_state_attributes, {"code": 3})
+            self.assertIn(sensors["fryer_status"].native_value, sensors["fryer_status"]._attr_options)
+
+            # A program code the TSL does not list is unknown, not the last program
+            program = platforms["select"]["fryer_program"]
+            cloud.props["fryer"]["M"] = 42
+            await coord.async_refresh()
+            self.assertIsNone(program.current_option)
+            cloud.props["fryer"]["M"] = 3
+            await coord.async_refresh()
+            self.assertEqual(program.current_option, "fries")
 
     async def test_readings_are_shown_as_reported(self) -> None:
         cloud = _fryer_cloud()

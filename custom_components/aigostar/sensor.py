@@ -1,11 +1,13 @@
 """Sensor platform for Aigostar: air fryer status, error and alerts.
 
 Every sensor is an enum with translated states:
-  - status      K  standby / setting / running
-  - error       E  ok / ntc_open / ntc_short, "other" for any other code (the
-                   raw code is in the "code" attribute)
+  - status      K  standby / setting / running, "other" for any other code
+  - error       E  ok / ntc_open / ntc_short, "other" for any other code
   - flip_food   Z  idle / flip
   - lid         G  closed / open
+
+Status and error carry the raw code in the "code" attribute. A value that is
+not a number (garbage) keeps the last state.
 """
 from __future__ import annotations
 
@@ -24,6 +26,7 @@ from .const import (
     DOMAIN,
     FRYER_ERROR_OTHER,
     FRYER_ERRORS,
+    FRYER_STATE_OTHER,
     FRYER_STATES,
     PROP_FRYER_ERROR,
     PROP_FRYER_FLIP_ALERT,
@@ -37,8 +40,8 @@ from .entity import AigostarEntity, async_setup_device_entities
 ATTR_CODE = "code"
 
 
-def _enum_state(states: dict[int, str], other: str | None = None) -> Callable[[Any], str | None]:
-    """Map an enum code to its state; an unknown code gives `other`."""
+def _enum_state(states: dict[int, str], other: str) -> Callable[[Any], str | None]:
+    """Map an enum code to its state; a code the TSL does not list gives `other`."""
 
     def parse(raw: Any) -> str | None:
         code = to_int(raw)
@@ -78,8 +81,9 @@ SENSORS: dict[str, tuple[AigostarSensorDescription, ...]] = {
             translation_key="fryer_status",
             prop=PROP_FRYER_POWER,
             icon="mdi:state-machine",
-            options=tuple(FRYER_STATES.values()),
-            parse=_enum_state(FRYER_STATES),
+            options=(*FRYER_STATES.values(), FRYER_STATE_OTHER),
+            parse=_enum_state(FRYER_STATES, FRYER_STATE_OTHER),
+            code_attribute=True,
         ),
         AigostarSensorDescription(
             key="error",

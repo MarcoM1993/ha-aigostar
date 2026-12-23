@@ -58,9 +58,11 @@ class AigostarFryerProgram(AigostarEntity, SelectEntity):
 
     def _apply_props(self, props: dict[str, Any]) -> None:
         if PROP_FRYER_PROGRAM in props:
-            option = FRYER_PROGRAMS.get(to_int(props[PROP_FRYER_PROGRAM]))
-            if option is not None:
-                self._option = option
+            code = to_int(props[PROP_FRYER_PROGRAM])
+            # A code the TSL does not list shows as unknown (the current
+            # option must be one of the options); garbage keeps the last one
+            if code is not None:
+                self._option = FRYER_PROGRAMS.get(code)
 
     async def async_select_option(self, option: str) -> None:
         code = PROGRAM_CODES.get(option)

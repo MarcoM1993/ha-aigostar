@@ -82,7 +82,13 @@
         "state": {
           "standby": "Standby",
           "setting": "Wird eingestellt",
-          "running": "Garvorgang läuft"
+          "running": "Garvorgang läuft",
+          "other": "Andere"
+        },
+        "state_attributes": {
+          "code": {
+            "name": "Statuscode"
+          }
         }
       },
       "fryer_error": {
