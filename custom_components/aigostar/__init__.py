@@ -9,11 +9,11 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 
 from .alibaba_api import AigostarAuthError, NeedSecurityCodeError, full_login_sync
 from .const import APP_KEY, APP_SECRET, CONF_EMAIL, CONF_PASSWORD, DOMAIN
-from .coordinator import AigostarCoordinator
+from .coordinator import AigostarCoordinator, stored_session
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS = ["light", "fan", "number", "switch", "water_heater"]
+PLATFORMS = ["light", "fan", "number", "select", "sensor", "switch", "water_heater"]
 SERVICE_SYNC = "sync_devices"
 
 
@@ -22,22 +22,29 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     email = data[CONF_EMAIL]
     password = data[CONF_PASSWORD]
 
-    try:
-        session = await hass.async_add_executor_job(
-            full_login_sync,
-            email,
-            password,
-            APP_KEY,
-            APP_SECRET,
-        )
-    except (NeedSecurityCodeError, AigostarAuthError) as exc:
-        raise ConfigEntryAuthFailed(
-            f"Aigostar authentication failed for {email}: {exc}"
-        ) from exc
-    except Exception as exc:
-        raise ConfigEntryNotReady(
-            f"Failed to connect to Aigostar cloud: {exc}"
-        ) from exc
+    # Reuse the session of the last run: a full login at every start can make
+    # the cloud ask for an email verification code. If the cloud refuses the
+    # stored token, the coordinator renews it (refresh token, then full login).
+    session = stored_session(data)
+    if session is not None:
+        _LOGGER.debug("Aigostar: reusing the stored session")
+    else:
+        try:
+            session = await hass.async_add_executor_job(
+                full_login_sync,
+                email,
+                password,
+                APP_KEY,
+                APP_SECRET,
+            )
+        except (NeedSecurityCodeError, AigostarAuthError) as exc:
+            raise ConfigEntryAuthFailed(
+                f"Aigostar authentication failed for {email}: {exc}"
+            ) from exc
+        except Exception as exc:
+            raise ConfigEntryNotReady(
+                f"Failed to connect to Aigostar cloud: {exc}"
+            ) from exc
 
     coordinator = AigostarCoordinator(
         hass,
@@ -53,7 +60,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     devices = coordinator.data or {}
     online_count = sum(1 for d in devices.values() if d.online)
     _LOGGER.info(
-        "Aigostar: login OK, %d devices discovered (%d online)",
+        "Aigostar: session OK, %d devices discovered (%d online)",
         len(devices),
         online_count,
     )

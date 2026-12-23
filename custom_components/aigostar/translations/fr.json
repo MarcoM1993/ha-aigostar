@@ -44,6 +44,80 @@
     "number": {
       "auto_off_timer": {
         "name": "Arrêt automatique"
+      },
+      "cooking_temperature": {
+        "name": "Température"
+      },
+      "cooking_time": {
+        "name": "Temps de cuisson"
+      },
+      "flip_reminder": {
+        "name": "Rappel pour retourner"
+      },
+      "delay_start": {
+        "name": "Départ différé"
+      }
+    },
+    "select": {
+      "program": {
+        "name": "Programme",
+        "state": {
+          "default": "Par défaut",
+          "cake": "Gâteau",
+          "fries": "Frites",
+          "shrimp": "Crevettes",
+          "chicken_leg": "Cuisse de poulet",
+          "steak": "Steak",
+          "pork_chop": "Côte de porc",
+          "fish": "Poisson",
+          "keep_warm": "Maintien au chaud",
+          "preheat": "Préchauffage",
+          "diy": "Personnalisé"
+        }
+      }
+    },
+    "sensor": {
+      "fryer_status": {
+        "name": "État",
+        "state": {
+          "standby": "Veille",
+          "setting": "Réglage",
+          "running": "Cuisson en cours",
+          "other": "Autre"
+        },
+        "state_attributes": {
+          "code": {
+            "name": "Code d'état"
+          }
+        }
+      },
+      "fryer_error": {
+        "name": "Erreur",
+        "state": {
+          "ok": "OK",
+          "ntc_open": "Sonde de température coupée",
+          "ntc_short": "Sonde de température en court-circuit",
+          "other": "Autre erreur"
+        },
+        "state_attributes": {
+          "code": {
+            "name": "Code d'erreur"
+          }
+        }
+      },
+      "flip_food": {
+        "name": "Retourner les aliments",
+        "state": {
+          "idle": "Pas nécessaire",
+          "flip": "Retourner maintenant"
+        }
+      },
+      "lid": {
+        "name": "Couvercle",
+        "state": {
+          "closed": "Fermé",
+          "open": "Ouvert"
+        }
       }
     },
     "switch": {
@@ -52,6 +126,9 @@
       },
       "key_beep": {
         "name": "Bip des touches"
+      },
+      "cooking": {
+        "name": "Cuisson"
       }
     }
   },

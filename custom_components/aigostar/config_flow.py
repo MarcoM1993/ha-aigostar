@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import time
 
 import voluptuous as vol
 
@@ -15,7 +16,16 @@ from .alibaba_api import (
     list_devices_sync,
     send_verification_code_sync,
 )
-from .const import APP_KEY, APP_SECRET, CONF_EMAIL, CONF_PASSWORD, DOMAIN
+from .const import (
+    APP_KEY,
+    APP_SECRET,
+    CONF_EMAIL,
+    CONF_PASSWORD,
+    CONF_SESSION,
+    DOMAIN,
+    SESSION_FROM_CONFIG_FLOW,
+)
+from .coordinator import session_to_store
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -117,15 +127,23 @@ class AigostarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     async def _finish_login(self, session: dict, user_input: dict) -> FlowResult:
         """Complete the login: list devices and create config entry."""
+        # The session exists only on the IoT gateway of the account's region
         devices = await self.hass.async_add_executor_job(
             list_devices_sync, APP_KEY, APP_SECRET, session["iotToken"],
+            session.get("apiBaseUrl"),
         )
         _LOGGER.info("Aigostar: login OK, %d devices found", len(devices))
 
         await self.async_set_unique_id("aigostar_account")
         self._abort_if_unique_id_configured()
 
+        # The session is kept so that the setup right after this flow reuses it
+        # instead of a second login, also when region discovery failed (the
+        # mark lets that first setup reuse a fallback session; later starts
+        # log in again to retry the discovery)
+        stored = session_to_store(session, time.time())
+        stored[SESSION_FROM_CONFIG_FLOW] = True
         return self.async_create_entry(
             title=f"Aigostar ({len(devices)} lights)",
-            data=user_input,
+            data={**user_input, CONF_SESSION: stored},
         )

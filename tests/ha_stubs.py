@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from enum import IntFlag
 import sys
+from types import MappingProxyType
 import types
 
 
@@ -30,6 +31,8 @@ def install_ha_stubs() -> None:
     ha_light = types.ModuleType("homeassistant.components.light")
     ha_fan = types.ModuleType("homeassistant.components.fan")
     ha_number = types.ModuleType("homeassistant.components.number")
+    ha_select = types.ModuleType("homeassistant.components.select")
+    ha_sensor = types.ModuleType("homeassistant.components.sensor")
     ha_switch = types.ModuleType("homeassistant.components.switch")
     ha_water_heater = types.ModuleType("homeassistant.components.water_heater")
     ha_flow = types.ModuleType("homeassistant.data_entry_flow")
@@ -100,6 +103,15 @@ def install_ha_stubs() -> None:
     class ConfigEntriesManager:
         def __init__(self) -> None:
             self.forwarded_platforms: list[str] = []
+            self.entry_updates = 0
+
+        def async_update_entry(self, entry, *, data=None) -> bool:
+            """Like Home Assistant: the new data replaces the old, read-only."""
+            if data is None or dict(data) == dict(entry.data):
+                return False
+            entry.data = MappingProxyType(dict(data))
+            self.entry_updates += 1
+            return True
 
         async def async_forward_entry_setups(self, entry, platforms) -> None:
             self.forwarded_platforms = list(platforms)
@@ -139,6 +151,7 @@ def install_ha_stubs() -> None:
 
     class UnitOfTime:
         HOURS = "h"
+        MINUTES = "min"
 
     class EntityCategory:
         CONFIG = "config"
@@ -275,7 +288,20 @@ def install_ha_stubs() -> None:
         BOX = "box"
         SLIDER = "slider"
 
+    class NumberDeviceClass:
+        DURATION = "duration"
+        TEMPERATURE = "temperature"
+
     class NumberEntity:
+        pass
+
+    class SelectEntity:
+        pass
+
+    class SensorDeviceClass:
+        ENUM = "enum"
+
+    class SensorEntity:
         pass
 
     class SwitchEntity:
@@ -341,8 +367,12 @@ def install_ha_stubs() -> None:
     ha_light.LightEntity = LightEntity
     ha_fan.FanEntity = FanEntity
     ha_fan.FanEntityFeature = FanEntityFeature
+    ha_number.NumberDeviceClass = NumberDeviceClass
     ha_number.NumberEntity = NumberEntity
     ha_number.NumberMode = NumberMode
+    ha_select.SelectEntity = SelectEntity
+    ha_sensor.SensorDeviceClass = SensorDeviceClass
+    ha_sensor.SensorEntity = SensorEntity
     ha_switch.SwitchEntity = SwitchEntity
     ha_water_heater.STATE_ELECTRIC = "electric"
     ha_water_heater.WaterHeaterEntity = WaterHeaterEntity
@@ -369,6 +399,8 @@ def install_ha_stubs() -> None:
         "homeassistant.components.light": ha_light,
         "homeassistant.components.fan": ha_fan,
         "homeassistant.components.number": ha_number,
+        "homeassistant.components.select": ha_select,
+        "homeassistant.components.sensor": ha_sensor,
         "homeassistant.components.switch": ha_switch,
         "homeassistant.components.water_heater": ha_water_heater,
         "homeassistant.data_entry_flow": ha_flow,

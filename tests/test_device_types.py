@@ -6,6 +6,7 @@ import unittest
 from tests.fake_cloud import FakeCloud, async_setup_coordinator, async_setup_platform
 
 from custom_components.aigostar.const import (  # noqa: E402
+    DEVICE_TYPE_AIR_FRYER,
     DEVICE_TYPE_FAN,
     DEVICE_TYPE_GATEWAY,
     DEVICE_TYPE_KETTLE,
@@ -16,6 +17,8 @@ from custom_components.aigostar.devices import is_gateway, resolve_device_type  
 from custom_components.aigostar.fan import async_setup_entry as setup_fans  # noqa: E402
 from custom_components.aigostar.light import async_setup_entry as setup_lights  # noqa: E402
 from custom_components.aigostar.number import async_setup_entry as setup_numbers  # noqa: E402
+from custom_components.aigostar.select import async_setup_entry as setup_selects  # noqa: E402
+from custom_components.aigostar.sensor import async_setup_entry as setup_sensors  # noqa: E402
 from custom_components.aigostar.switch import async_setup_entry as setup_switches  # noqa: E402
 from custom_components.aigostar.water_heater import (  # noqa: E402
     async_setup_entry as setup_water_heaters,
@@ -27,11 +30,26 @@ PLATFORMS = (
     ("light", setup_lights),
     ("fan", setup_fans),
     ("number", setup_numbers),
+    ("select", setup_selects),
+    ("sensor", setup_sensors),
     ("switch", setup_switches),
     ("water_heater", setup_water_heaters),
 )
 WHITE_PROPS = {"LightSwitch": 1, "Brightness": 100, "ColorTemperature": 50, "LightMode": 0}
 FAN_PROPS = {"powerstate": 0, "windspeed": 1, "mode": 0, "appointmentClosingTime": 0, "buzzerSwitch": 1}
+FRYER_PROPS = {"K": 0, "M": 1, "W": 180, "T": 15, "F": 0, "Y": 0, "E": 0, "Z": 0, "G": 0}
+FRYER_ENTITIES = {
+    "switch.fryer_cooking",
+    "select.fryer_program",
+    "number.fryer_temperature",
+    "number.fryer_cook_time",
+    "number.fryer_flip_reminder",
+    "number.fryer_delay_start",
+    "sensor.fryer_status",
+    "sensor.fryer_error",
+    "sensor.fryer_flip_food",
+    "sensor.fryer_lid",
+}
 # Metadata as /uc/listBindingByAccount sends it for the "Filament lamp" bulbs
 BULB_META = {"nodeType": "DEVICE", "isEdgeGateway": False, "thingType": "DEVICE"}
 # The gateway's real nodeType has not been seen yet: "GATEWAY" is assumed
@@ -105,6 +123,41 @@ class TestDeviceTypeChanges(unittest.IsolatedAsyncioTestCase):
             )
             # The switch platform rebuilt the device's switches for its real type
             self.assertIn("dev_buzzer", platforms["switch"])
+
+    async def test_light_of_an_air_fryer_is_replaced(self) -> None:
+        cloud = FakeCloud(
+            [{"iotId": "fryer", "categoryKey": "Airfryer", "status": 3}],
+            {"fryer": dict(FRYER_PROPS)},
+        )
+        with cloud:
+            hass = HomeAssistant()
+            # Earlier versions created a light for every device
+            er.async_get(hass).add("light", DOMAIN, "fryer")
+            hass, coord, platforms = await _setup_all(hass)
+            # Offline: the registered light wins over the category, nothing is deleted
+            self.assertEqual(coord.data["fryer"].device_type, DEVICE_TYPE_LIGHT)
+            self.assertEqual(_registered(hass), {"light.fryer"})
+
+            # Online, the properties prove an air fryer: the light goes
+            cloud.devices[0]["status"] = 1
+            await coord.async_refresh()
+            for platform in platforms.values():
+                platform.refresh()
+            self.assertEqual(coord.data["fryer"].device_type, DEVICE_TYPE_AIR_FRYER)
+            self.assertTrue(coord.data["fryer"].type_confirmed)
+            self.assertEqual(_registered(hass), FRYER_ENTITIES)
+            self.assertIn("fryer_cooking", platforms["switch"])
+
+            # Restart offline, without a category: the cooking switch in the
+            # registry keeps it an air fryer
+            del cloud.devices[0]["categoryKey"]
+            cloud.devices[0]["status"] = 3
+            hass, coord, platforms = await _setup_all(hass)
+            self.assertEqual(coord.data["fryer"].device_type, DEVICE_TYPE_AIR_FRYER)
+            self.assertFalse(coord.data["fryer"].type_confirmed)
+            self.assertEqual(_registered(hass), FRYER_ENTITIES)
+            self.assertEqual(platforms["light"], {})
+            self.assertIn("fryer_cooking", platforms["switch"])
 
     async def test_proven_light_keeps_everything(self) -> None:
         cloud = FakeCloud([{"iotId": "bulb", "status": 1}], {"bulb": dict(WHITE_PROPS)})

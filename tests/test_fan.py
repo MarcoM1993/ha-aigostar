@@ -135,6 +135,14 @@ class TestFan(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(fan.preset_mode, "natural")
             self.assertEqual(numbers["fan_timer"].native_value, 3)
 
+    async def test_timer_readings_are_clamped(self) -> None:
+        with _fan_cloud() as cloud:
+            coord, fans, numbers, *_ = await self._setup(cloud)
+            for reported, shown in ((30, 24), (-2, 0), (5, 5)):
+                cloud.props["fan"]["appointmentClosingTime"] = reported
+                await coord.async_refresh()
+                self.assertEqual(numbers["fan_timer"].native_value, shown, reported)
+
 
 if __name__ == "__main__":
     unittest.main()

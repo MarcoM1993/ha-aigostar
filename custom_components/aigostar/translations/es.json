@@ -1,0 +1,141 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Añadir dispositivos Aigostar",
+        "description": "Introduce las credenciales de tu cuenta AigoSmart.\n\nTodos los dispositivos vinculados a tu cuenta se descubrirán automáticamente.\nLa renovación del token se gestiona automáticamente.",
+        "data": {
+          "email": "Email (cuenta AigoSmart)",
+          "password": "Contraseña"
+        }
+      },
+      "verify": {
+        "title": "Verificación por email",
+        "description": "Se ha enviado un código de verificación a {email}.\nPuede tardar unos minutos en llegar y acabar en la carpeta de spam. Introdúcelo a continuación.",
+        "data": {
+          "security_code": "Código de verificación"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Error de inicio de sesión. Comprueba el email y la contraseña.",
+      "code_not_sent": "No se ha podido enviar el código de verificación. El motivo aparece en el log de Home Assistant.",
+      "invalid_code": "Código de verificación no válido. Inténtalo de nuevo.",
+      "unknown": "Error inesperado. Consulta los logs de Home Assistant."
+    },
+    "abort": {
+      "already_configured": "La cuenta Aigostar ya está configurada."
+    }
+  },
+  "entity": {
+    "fan": {
+      "aigostar_fan": {
+        "state_attributes": {
+          "preset_mode": {
+            "state": {
+              "normal": "Normal",
+              "natural": "Natural",
+              "sleep": "Dormir"
+            }
+          }
+        }
+      }
+    },
+    "number": {
+      "auto_off_timer": {
+        "name": "Apagado automático"
+      },
+      "cooking_temperature": {
+        "name": "Temperatura"
+      },
+      "cooking_time": {
+        "name": "Tiempo de cocción"
+      },
+      "flip_reminder": {
+        "name": "Recordatorio para dar la vuelta"
+      },
+      "delay_start": {
+        "name": "Inicio diferido"
+      }
+    },
+    "select": {
+      "program": {
+        "name": "Programa",
+        "state": {
+          "default": "Predeterminado",
+          "cake": "Pastel",
+          "fries": "Patatas fritas",
+          "shrimp": "Gambas",
+          "chicken_leg": "Muslo de pollo",
+          "steak": "Filete",
+          "pork_chop": "Chuleta de cerdo",
+          "fish": "Pescado",
+          "keep_warm": "Mantener caliente",
+          "preheat": "Precalentamiento",
+          "diy": "Personalizado"
+        }
+      }
+    },
+    "sensor": {
+      "fryer_status": {
+        "name": "Estado",
+        "state": {
+          "standby": "En espera",
+          "setting": "Configurando",
+          "running": "Cocinando",
+          "other": "Otro"
+        },
+        "state_attributes": {
+          "code": {
+            "name": "Código de estado"
+          }
+        }
+      },
+      "fryer_error": {
+        "name": "Error",
+        "state": {
+          "ok": "OK",
+          "ntc_open": "Sonda de temperatura en circuito abierto",
+          "ntc_short": "Sonda de temperatura en cortocircuito",
+          "other": "Otro error"
+        },
+        "state_attributes": {
+          "code": {
+            "name": "Código de error"
+          }
+        }
+      },
+      "flip_food": {
+        "name": "Dar la vuelta a la comida",
+        "state": {
+          "idle": "No es necesario",
+          "flip": "Dar la vuelta ahora"
+        }
+      },
+      "lid": {
+        "name": "Tapa",
+        "state": {
+          "closed": "Cerrada",
+          "open": "Abierta"
+        }
+      }
+    },
+    "switch": {
+      "keep_warm": {
+        "name": "Mantener caliente"
+      },
+      "key_beep": {
+        "name": "Sonido de las teclas"
+      },
+      "cooking": {
+        "name": "Cocción"
+      }
+    }
+  },
+  "services": {
+    "sync_devices": {
+      "name": "Sincronizar dispositivos",
+      "description": "Volver a descubrir todos los dispositivos de tu cuenta Aigostar y añadir los nuevos."
+    }
+  }
+}
