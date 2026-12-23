@@ -188,6 +188,58 @@ class TestLowerCamelLights(unittest.IsolatedAsyncioTestCase):
             # Colour support is never retracted
             self.assertIn(ColorMode.HS, light._attr_supported_color_modes)
 
+    async def test_downlight_used_in_white_mode_only_offers_colour(self) -> None:
+        # The downlight's TSL has no LightType, and a downlight never switched to
+        # colour has no HSVColor in its shadow: its productKey grants colour.
+        white_shadow = {
+            "powerstate": 1,
+            "brightness": 50,
+            "colorTemperature": 0,
+            "LightMode": 0,
+            "mode": 0,
+        }
+        cloud = FakeCloud(
+            [
+                dict(DOWNLIGHT_META, iotId="down", status=1),
+                # Another mesh light with the same shadow but no pinned productKey
+                dict(DOWNLIGHT_META, iotId="other", productKey="pk_other_mesh", status=1),
+            ],
+            {"down": dict(white_shadow), "other": dict(white_shadow)},
+        )
+        with cloud:
+            hass, entry, coord = await async_setup_coordinator()
+            lights = await async_setup_platform(hass, entry, coord, setup_lights)
+            light = lights["down"]
+            self.assertEqual(light._attr_supported_color_modes, {ColorMode.COLOR_TEMP, ColorMode.HS})
+            self.assertEqual(light.color_mode, ColorMode.COLOR_TEMP)
+            self.assertEqual(light.color_temp_kelvin, 2700)
+            self.assertIsNone(light.hs_color)
+            # Without the pin, colour still waits for an HSVColor or a colour LightType
+            self.assertEqual(lights["other"]._attr_supported_color_modes, {ColorMode.COLOR_TEMP})
+
+            sent_before = len(cloud.set_calls)
+            await light.async_turn_on(hs_color=(30, 80))
+            sent: dict = {}
+            for iot_id, items in cloud.set_calls[sent_before:]:
+                self.assertEqual(iot_id, "down")
+                sent.update(items)
+            self.assertEqual(
+                sent,
+                {
+                    "powerstate": 1,
+                    "HSVColor": {"Hue": 30, "Saturation": 80, "Value": 50},
+                    "LightMode": 1,
+                },
+            )
+            self.assertEqual(light.color_mode, ColorMode.HS)
+            self.assertEqual(light.hs_color, (30.0, 80.0))
+
+            # Another white-mode poll does not take colour away
+            light._last_command_mono = None
+            await coord.async_refresh()
+            self.assertEqual(light.color_mode, ColorMode.COLOR_TEMP)
+            self.assertIn(ColorMode.HS, light._attr_supported_color_modes)
+
     async def test_wifi_bulb_without_light_mode(self) -> None:
         cloud = FakeCloud(
             [dict(WIFI_LC_META, iotId="a60", status=1)],
@@ -234,6 +286,11 @@ class TestLowerCamelLights(unittest.IsolatedAsyncioTestCase):
             hass, entry, coord = await async_setup_coordinator()
             lights = await async_setup_platform(hass, entry, coord, setup_lights)
             self.assertEqual(set(lights), {"down", "bulb"})
+            # The downlight's productKey grants colour before any report
+            self.assertEqual(
+                lights["down"]._attr_supported_color_modes, {ColorMode.COLOR_TEMP, ColorMode.HS}
+            )
+            self.assertEqual(lights["bulb"]._attr_supported_color_modes, {ColorMode.COLOR_TEMP})
 
             await lights["down"].async_turn_on(color_temp_kelvin=6500)
             self.assertEqual(cloud.set_calls[-1], ("down", {"powerstate": 1, "colorTemperature": 100}))

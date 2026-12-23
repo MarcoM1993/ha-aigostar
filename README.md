@@ -46,7 +46,7 @@ Every bulb keeps the color temperature control, whatever its `LightType`: no C (
 
 ### Lights with lower-camelCase properties
 
-Bluetooth Mesh lights behind the Smart Mesh Gw (`netType` `NET_BT`) and some Wi-Fi bulbs, such as the A60 RGB CCT, name their properties `powerstate`, `brightness` and `colorTemperature` instead of `LightSwitch`, `Brightness` and `ColorTemperature`. Each light uses the names it reports; until it has reported any, a Bluetooth Mesh light is assumed to use the lower-camelCase ones. Color works as on the RGB bulbs, through `HSVColor` and `LightMode`, which the mesh downlights share. Their `mode` property starts scenes (spring, rainbow, strobe...) and is never written.
+Bluetooth Mesh lights behind the Smart Mesh Gw (`netType` `NET_BT`) and some Wi-Fi bulbs, such as the A60 RGB CCT, name their properties `powerstate`, `brightness` and `colorTemperature` instead of `LightSwitch`, `Brightness` and `ColorTemperature`. Each light uses the names it reports; until it has reported any, a Bluetooth Mesh light is assumed to use the lower-camelCase ones. Color works as on the RGB bulbs, through `HSVColor` and `LightMode`, which the mesh downlights share. Their `mode` property starts scenes (spring, rainbow, strobe...) and is never written. The Downlight RGB CCT reports no `LightType`, so it is recognized as color-capable from its product key, even if it has only ever been used in white mode.
 
 These lights have not been tested on real hardware by the maintainer yet. If one does not respond, open an issue and attach the diagnostics.
 

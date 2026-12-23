@@ -34,6 +34,12 @@ PROP_BRIGHTNESS_LC = "brightness"        # int   1-100 (the downlight declares s
 PROP_COLOR_TEMP_LC = "colorTemperature"  # int   0-100
 NET_TYPE_BT        = "NET_BT"            # netType of a Bluetooth Mesh device
 
+# Products that can do colour whatever they have reported so far. The mesh
+# "Downlight RGB CCT" (a1uh0UxUu3Z) has HSVColor and LightMode but no LightType
+# in its TSL (read on real hardware, Toshiuk's fork), so one only ever used in
+# white mode would never prove colour from its shadow.
+COLOR_PRODUCT_KEYS = frozenset({"a1uh0UxUu3Z"})
+
 # LightMode values
 LIGHT_MODE_WHITE = 0
 LIGHT_MODE_COLOR = 1

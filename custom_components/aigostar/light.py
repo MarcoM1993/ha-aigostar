@@ -18,8 +18,10 @@ translated on the way in and out.
 
 Colour support is decided per device and only ever grows. A bulb offers the HS
 colour wheel once it reports LightType RGB, RGBC or RGBCW (even if it has only
-ever been used in white mode) or a readable HSVColor. Nothing takes it away
-again, so white-only bulbs keep a white-only UI and colour bulbs keep colour.
+ever been used in white mode) or a readable HSVColor. A product in
+COLOR_PRODUCT_KEYS, whose TSL has colour but no LightType, offers it from the
+start. Nothing takes it away again, so white-only bulbs keep a white-only UI
+and colour bulbs keep colour.
 """
 from __future__ import annotations
 
@@ -43,6 +45,7 @@ from .const import (
     AIGO_BRIGHT_MIN,
     AIGO_HUE_MAX,
     AIGO_SAT_MAX,
+    COLOR_PRODUCT_KEYS,
     DEVICE_TYPE_LIGHT,
     DOMAIN,
     HA_BRIGHT_MAX,
@@ -225,6 +228,11 @@ class AigostarLight(AigostarEntity, LightEntity):
         self._net_type = dev_data.raw_device.get("netType")
         self._reported: set[str] = set()  # every identifier reported so far
         self._names = light_property_names(self._reported, self._net_type)
+
+        # A product known to do colour gets it before it reports anything
+        product_key = str(dev_data.raw_device.get("productKey") or "").strip()
+        if product_key in COLOR_PRODUCT_KEYS:
+            self._set_color_support(True)
 
         self._apply_initial_props(dev_data)
 
