@@ -76,23 +76,34 @@ class FakeSessionGateway:
 
 
 class TokenCheckingCloud(FakeCloud):
-    """A FakeCloud whose device list answers 401 to any iotToken but the current one."""
+    """A FakeCloud whose device list answers 401 to any iotToken but the current one.
+
+    Both calls take the base_url the coordinator adds when the session names
+    the account's IoT gateway; None means the API client's default gateway.
+    """
 
     def __init__(self, gateway: FakeSessionGateway, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.gateway = gateway
         self.list_tokens: list[str] = []
 
-    def _list_devices(self, app_key, app_secret, iot_token):
+    def _list_devices(self, app_key, app_secret, iot_token, base_url=None):
         self.list_tokens.append(iot_token)
         if iot_token != self.gateway.current_token:
             raise AlibabaIoTError(401, {"code": 401, "message": "request auth error."})
+        # The fake account has the same devices on every gateway: base_url
+        # stays here, so this also works with a FakeCloud that takes none
         return super()._list_devices(app_key, app_secret, iot_token)
 
-    def _refresh(self, refresh_token, identity_id, app_key, app_secret):
+    def _refresh(self, refresh_token, identity_id, app_key, app_secret, base_url=None):
         # Where FakeCloud fakes the token refresh itself, keep the real one:
         # these tests check what it sends on the wire, through FakeSessionGateway.
-        return alibaba_api.refresh_iot_token_sync(refresh_token, identity_id, app_key, app_secret)
+        # The gateway goes through only when there is one, so the call also
+        # fits a refresh_iot_token_sync that takes no base_url.
+        gateway = {} if base_url is None else {"base_url": base_url}
+        return alibaba_api.refresh_iot_token_sync(
+            refresh_token, identity_id, app_key, app_secret, **gateway
+        )
 
 
 class TestRefreshRequest(unittest.TestCase):
