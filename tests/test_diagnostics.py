@@ -8,9 +8,9 @@ from unittest.mock import patch
 from tests.fake_cloud import FakeCloud, async_setup_coordinator
 
 from custom_components.aigostar.alibaba_api import (  # noqa: E402
+    AigostarCloud,
     AlibabaIoTError,
     TslUnavailableError,
-    get_thing_tsl_sync,
 )
 from custom_components.aigostar.diagnostics import (  # noqa: E402
     REDACTED,
@@ -154,7 +154,7 @@ class TestDiagnostics(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(with_bssid["polled_properties"][key], value)
 
     async def test_account_email_is_scrubbed_wherever_it_appears(self) -> None:
-        self.entry.data = {"email": "u@example.com", "password": "pw"}
+        self.entry.data = {"email": "u@example.com"}
         self.cloud.tsl["pk_bulb"] = dict(BULB_TSL, desc="owned by u@example.com")
         diag = await async_get_config_entry_diagnostics(self.hass, self.entry)
         dumped = json.dumps(diag)
@@ -165,7 +165,6 @@ class TestDiagnostics(unittest.IsolatedAsyncioTestCase):
     async def test_stored_session_secrets_are_scrubbed_wherever_they_appear(self) -> None:
         self.entry.data = {
             "email": "u@example.com",
-            "password": "pw",
             "session": {
                 "iotToken": "secret-iot-token",
                 "refreshToken": "secret-refresh-token",
@@ -187,41 +186,67 @@ class TestDiagnostics(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bulb_b["cloud_properties_error"]["message"], f"refused: {REDACTED}")
 
 
-class TestThingTslApi(unittest.TestCase):
-    CALL = "custom_components.aigostar.alibaba_api._call_sync"
+    async def test_short_devicename_in_tsl_and_case_insensitive_email_are_redacted(self) -> None:
+        # Even a <6-char deviceName in TSL profile/link and mixed-case email are scrubbed
+        self.entry.data = {"email": "  Owner@Example.COM "}
+        self.cloud.tsl["pk_bulb"] = {
+            "profile": {"productKey": "pk_bulb", "deviceName": "short"},
+            "link": "/sys/pk_bulb/short/thing/",
+            "desc": "Contact owner@example.com or Kitchen",
+            "properties": BULB_TSL["properties"],
+        }
+        diag = await async_get_config_entry_diagnostics(self.hass, self.entry)
+        dumped = json.dumps(diag)
+        self.assertEqual(
+            diag["products"]["pk_bulb"]["tsl"]["profile"],
+            {"productKey": "pk_bulb", "deviceName": REDACTED},
+        )
+        self.assertEqual(
+            diag["products"]["pk_bulb"]["tsl"]["link"],
+            f"/sys/pk_bulb/{REDACTED}/thing/",
+        )
+        self.assertNotIn("owner@example.com", dumped.lower())
+        self.assertNotIn("Kitchen", dumped)
+        self.assertIn("session_health", diag)
 
-    def test_falls_back_to_the_next_api_version_and_decodes_json(self) -> None:
+
+class TestThingTslApi(unittest.IsolatedAsyncioTestCase):
+    async def test_falls_back_to_the_next_api_version_and_decodes_json(self) -> None:
         calls: list[str] = []
+        cloud = AigostarCloud(None)  # type: ignore[arg-type]
 
-        def fake_call(
-            path, params, app_key, app_secret, iot_token, api_ver="1.0.0", base_url=None,
+        async def fake_call(
+            path, params, iot_token, *, api_ver="1.0.0", base_url=None,
         ):
             calls.append(api_ver)
             if api_ver == "1.0.2":
                 raise AlibabaIoTError(460, {"code": 460})
             return {"code": 200, "data": json.dumps(BULB_TSL)}
 
-        with patch(self.CALL, side_effect=fake_call):
-            self.assertEqual(get_thing_tsl_sync("dev", "k", "s", "tok"), ("1.0.0", BULB_TSL))
+        with patch.object(cloud, "_call", side_effect=fake_call):
+            self.assertEqual(await cloud.get_tsl("dev", "tok"), ("1.0.0", BULB_TSL))
         self.assertEqual(calls, ["1.0.2", "1.0.0"])
 
-    def test_first_version_that_answers_is_reported(self) -> None:
-        with patch(self.CALL, return_value={"code": 200, "data": BULB_TSL}) as call:
-            self.assertEqual(get_thing_tsl_sync("dev", "k", "s", "tok"), ("1.0.2", BULB_TSL))
+    async def test_first_version_that_answers_is_reported(self) -> None:
+        cloud = AigostarCloud(None)  # type: ignore[arg-type]
+        with patch.object(cloud, "_call", return_value={"code": 200, "data": BULB_TSL}) as call:
+            self.assertEqual(await cloud.get_tsl("dev", "tok"), ("1.0.2", BULB_TSL))
         self.assertEqual(call.call_count, 1)
 
-    def test_auth_error_is_raised_at_once_for_the_token_retry(self) -> None:
-        with patch(self.CALL, side_effect=AlibabaIoTError(401, {"code": 401})) as call:
+    async def test_auth_error_is_raised_at_once_for_the_token_retry(self) -> None:
+        cloud = AigostarCloud(None)  # type: ignore[arg-type]
+        with patch.object(cloud, "_call", side_effect=AlibabaIoTError(401, {"code": 401})) as call:
             with self.assertRaises(AlibabaIoTError) as ctx:
-                get_thing_tsl_sync("dev", "k", "s", "tok")
+                await cloud.get_tsl("dev", "tok")
         self.assertEqual(ctx.exception.code, 401)
         self.assertEqual(call.call_count, 1)
 
-    def test_keeps_every_version_error_when_all_fail(self) -> None:
+    async def test_keeps_every_version_error_when_all_fail(self) -> None:
+        cloud = AigostarCloud(None)  # type: ignore[arg-type]
         errors = [AlibabaIoTError(460, {"code": 460}), AlibabaIoTError(29003, {"code": 29003})]
-        with patch(self.CALL, side_effect=errors):
+        with patch.object(cloud, "_call", side_effect=errors):
             with self.assertRaises(TslUnavailableError) as ctx:
-                get_thing_tsl_sync("dev", "k", "s", "tok")
+                await cloud.get_tsl("dev", "tok")
         self.assertEqual(
             {api_ver: err.code for api_ver, err in ctx.exception.errors.items()},
             {"1.0.2": 460, "1.0.0": 29003},

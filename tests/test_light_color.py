@@ -344,12 +344,12 @@ class TestLightColor(unittest.IsolatedAsyncioTestCase):
         rgb = (await async_setup_platform(hass, entry, coord, setup_lights))["rgb"]
         in_flight = asyncio.Event()
 
-        async def round_trip(func, *args):
-            in_flight.set()
-            await asyncio.sleep(0.05)
-            return func(*args)
+        async def round_trip(op, _args):
+            if op == "set_properties":
+                in_flight.set()
+                await asyncio.sleep(0.05)
 
-        hass.async_add_executor_job = round_trip
+        cloud.before_call_hook = round_trip
         return rgb, in_flight
 
     async def test_switch_off_during_a_split_command_is_not_undone(self) -> None:
@@ -409,14 +409,14 @@ class TestLightColor(unittest.IsolatedAsyncioTestCase):
             rgb = (await async_setup_platform(hass, entry, coord, setup_lights))["rgb"]
 
             def fail_on(prop):
-                def _set(iot_id, items, app_key, app_secret, iot_token):
+                async def _set(iot_id, items, iot_token, *, base_url=None):
                     attempts.append(dict(items))
                     if prop in items:
                         raise offline
                 return _set
 
             # The first request fails: the colour temperature request is never sent
-            with patch(f"{COORDINATOR}.set_device_properties_sync", side_effect=fail_on("Brightness")):
+            with patch.object(cloud, "set_properties", side_effect=fail_on("Brightness")):
                 await rgb.async_turn_on(color_temp_kelvin=3500, brightness=128)
             self.assertEqual(len(attempts), 1)
             self.assertFalse(rgb.available)
@@ -427,7 +427,7 @@ class TestLightColor(unittest.IsolatedAsyncioTestCase):
             await coord.async_refresh()
             self.assertTrue(rgb.available)
             attempts.clear()
-            with patch(f"{COORDINATOR}.set_device_properties_sync", side_effect=fail_on("LightMode")):
+            with patch.object(cloud, "set_properties", side_effect=fail_on("LightMode")):
                 await rgb.async_turn_on(color_temp_kelvin=3500, brightness=128)
             self.assertEqual(
                 attempts,
