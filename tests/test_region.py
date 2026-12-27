@@ -30,7 +30,6 @@ from custom_components.aigostar.const import (  # noqa: E402
     CONF_PASSWORD,
     CONF_SESSION,
     DOMAIN,
-    SESSION_FROM_CONFIG_FLOW,
     SESSION_REGION_FALLBACK,
 )
 from custom_components.aigostar.coordinator import (  # noqa: E402

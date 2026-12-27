@@ -232,6 +232,7 @@ async def async_setup_platform(
             info = getattr(entity, "_attr_device_info", None)
             if isinstance(info, dict) and info.get("identifiers"):
                 dr.async_get(hass).async_get_or_create(
+                    config_entry_id=entry.entry_id,
                     identifiers=info["identifiers"],
                     name=info.get("name"),
                     manufacturer=info.get("manufacturer"),

@@ -29,7 +29,6 @@ from .const import (
     CONF_PASSWORD,
     CONF_SESSION,
     DOMAIN,
-    SESSION_FROM_CONFIG_FLOW,
 )
 from .coordinator import account_unique_id, session_to_store
 
@@ -80,7 +79,9 @@ class AigostarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
     def _new_cloud_client(self) -> AigostarCloud:
         http_session = async_create_clientsession(
-            self.hass, cookie_jar=aiohttp.DummyCookieJar()
+            self.hass,
+            auto_cleanup=False,
+            cookie_jar=aiohttp.DummyCookieJar(),
         )
         return AigostarCloud(http_session, device_id=self._device_id or LEGACY_DEVICE_ID)
 
@@ -217,7 +218,6 @@ class AigostarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         _LOGGER.info("Aigostar: login OK, %d devices found", len(devices))
 
         stored = session_to_store(session, time.time())
-        stored[SESSION_FROM_CONFIG_FLOW] = True
         # Only email, per-entry device_id, and renewable session tokens are stored — never CONF_PASSWORD
         entry_data = {
             CONF_EMAIL: self._email,

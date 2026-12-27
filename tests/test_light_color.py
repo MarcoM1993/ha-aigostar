@@ -30,6 +30,7 @@ from custom_components.aigostar.light import (  # noqa: E402
     light_type_color_support,
 )
 from homeassistant.components.light import ColorMode  # noqa: E402
+from homeassistant.exceptions import HomeAssistantError  # noqa: E402
 from homeassistant.core import HomeAssistant  # noqa: E402
 from homeassistant.helpers import entity_registry as er  # noqa: E402
 
@@ -439,6 +440,25 @@ class TestLightColor(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(rgb.available)
             self.assertEqual(rgb.color_mode, ColorMode.HS)
             self.assertEqual(rgb.brightness, AigostarLight._aigo_to_ha_brightness(51))
+
+            # If the bulb stays online and Request 2 fails with a non-offline API error
+            # (e.g. 5092), Request 1's brightness/white-mode transition is reflected
+            # locally while HomeAssistantError is raised to the caller.
+            await coord.async_refresh()
+            self.assertTrue(rgb.available)
+            bad_prop = AlibabaIoTError(5092, {"code": 5092, "message": "property not found"})
+
+            async def fail_second_non_offline(iot_id, items, iot_token, *, base_url=None):
+                if "LightMode" in items:
+                    raise bad_prop
+
+            with patch.object(cloud, "set_properties", side_effect=fail_second_non_offline):
+                with self.assertRaises(HomeAssistantError):
+                    await rgb.async_turn_on(color_temp_kelvin=3500, brightness=128)
+            self.assertTrue(rgb.available)
+            self.assertTrue(rgb.is_on)
+            self.assertEqual(rgb.brightness, 128)
+            self.assertEqual(rgb.color_mode, ColorMode.COLOR_TEMP)
 
     async def test_unreadable_hsvcolor_does_not_prove_color(self) -> None:
         for unreadable in (None, "not json", {"Hue": None, "Saturation": 100}):

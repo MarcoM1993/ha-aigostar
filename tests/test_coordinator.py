@@ -161,9 +161,21 @@ class TestAigostarIntegration(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(cooking.is_on)
             self.assertEqual(status.native_value, "running")
 
+            # A poll inside the 4s grace window while cloud shadow is still stale (K=0)
+            # must keep BOTH cooking AND sibling status sensor at "running"!
+            await coord.async_refresh()
+            self.assertTrue(cooking.is_on)
+            self.assertEqual(status.native_value, "running")
+
+            # Once the 4s grace window expires, the stale cloud shadow (K=0) applies to both
+            cooking._last_command_mono -= 5
+            await coord.async_refresh()
+            self.assertFalse(cooking.is_on)
+            self.assertEqual(status.native_value, "standby")
+
             # And 9201 on cooking marks all sibling sensors unavailable immediately too
             cloud.set_errors["fryer1"] = AlibabaIoTError(9201, {"code": 9201})
-            await cooking.async_turn_off()
+            await cooking.async_turn_on()
             self.assertFalse(cooking.available)
             self.assertFalse(status.available)
 
@@ -245,8 +257,14 @@ class TestAigostarIntegration(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ConfigEntryAuthFailed):
             await async_setup_entry(hass, missing_session_entry)
 
-        cloud1 = FakeCloud([{"iotId": "b1", "status": 1}], {"b1": {"LightSwitch": 1}})
-        cloud2 = FakeCloud([{"iotId": "b2", "status": 1}], {"b2": {"LightSwitch": 0}})
+        cloud1 = FakeCloud(
+            [{"iotId": "b1", "status": 1}, {"iotId": "shared_bulb", "status": 1}],
+            {"b1": {"LightSwitch": 1}, "shared_bulb": {"LightSwitch": 1}},
+        )
+        cloud2 = FakeCloud(
+            [{"iotId": "b2", "status": 1}, {"iotId": "shared_bulb", "status": 1}],
+            {"b2": {"LightSwitch": 0}, "shared_bulb": {"LightSwitch": 1}},
+        )
 
         e1 = ConfigEntry(
             entry_id="entry_one",
@@ -289,6 +307,26 @@ class TestAigostarIntegration(unittest.IsolatedAsyncioTestCase):
 
         self.assertIsNotNone(e1.runtime_data)
         self.assertIsNotNone(e2.runtime_data)
+
+        # Register shared_bulb in DeviceRegistry under BOTH config entries
+        dev_reg = dr.async_get(hass)
+        dev_reg.async_get_or_create(
+            config_entry_id="entry_one", identifiers={(DOMAIN, "shared_bulb")}, name="Shared"
+        )
+        dev_reg.async_get_or_create(
+            config_entry_id="entry_two", identifiers={(DOMAIN, "shared_bulb")}, name="Shared"
+        )
+        # Unsharing shared_bulb from Account 1 preserves the DeviceEntry for Account 2
+        cloud1.devices = [{"iotId": "b1", "status": 1}]
+        await e1.runtime_data.async_refresh()
+        shared_dev = dev_reg.async_get_device(identifiers={(DOMAIN, "shared_bulb")})
+        self.assertIsNotNone(shared_dev)
+        self.assertEqual(shared_dev.config_entries, {"entry_two"})
+
+        # Unbinding shared_bulb from Account 2 as well removes the DeviceEntry completely
+        cloud2.devices = [{"iotId": "b2", "status": 1}]
+        await e2.runtime_data.async_refresh()
+        self.assertIsNone(dev_reg.async_get_device(identifiers={(DOMAIN, "shared_bulb")}))
 
         # sync_devices can target a single account or all loaded accounts
         before1 = len(cloud1.base_urls)

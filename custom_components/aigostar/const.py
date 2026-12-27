@@ -20,10 +20,6 @@ LEGACY_UNIQUE_ID = "aigostar_account"
 # eu-central-1 fallback because region discovery failed.
 SESSION_REGION_FALLBACK = "regionFallback"
 
-# Transient marker set by the config flow on a newly created session and
-# cleared once the first coordinator refresh succeeds.
-SESSION_FROM_CONFIG_FLOW = "fromConfigFlow"
-
 # Session fields kept in the config entry, named as the cloud names them.
 # apiBaseUrl is the IoT gateway the session was created on: the session exists
 # only there (error 26101). A session stored without it was created on

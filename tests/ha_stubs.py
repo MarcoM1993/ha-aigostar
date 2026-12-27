@@ -280,7 +280,9 @@ def install_ha_stubs() -> None:
     def callback(func):
         return func
 
-    def async_create_clientsession(hass, *, cookie_jar=None, **kwargs):
+    def async_create_clientsession(
+        hass, verify_ssl: bool = True, auto_cleanup: bool = True, *, cookie_jar=None, **kwargs
+    ):
         import aiohttp
 
         return aiohttp.ClientSession(cookie_jar=cookie_jar)
@@ -334,6 +336,7 @@ def install_ha_stubs() -> None:
     class DeviceEntry:
         id: str
         identifiers: set[tuple[str, str]] = field(default_factory=set)
+        config_entries: set[str] = field(default_factory=set)
         name: str | None = None
         manufacturer: str | None = None
         model: str | None = None
@@ -347,6 +350,7 @@ def install_ha_stubs() -> None:
         def async_get_or_create(
             self,
             *,
+            config_entry_id: str | None = None,
             identifiers: set[tuple[str, str]],
             name: str | None = None,
             manufacturer: str | None = None,
@@ -356,11 +360,15 @@ def install_ha_stubs() -> None:
         ) -> DeviceEntry:
             existing = self.async_get_device(identifiers=identifiers)
             if existing is not None:
+                if config_entry_id is not None:
+                    existing.config_entries.add(config_entry_id)
                 return existing
             self._seq += 1
+            entries = {config_entry_id} if config_entry_id is not None else set()
             dev = DeviceEntry(
                 id=f"dev_{self._seq}",
                 identifiers=set(identifiers),
+                config_entries=entries,
                 name=name,
                 manufacturer=manufacturer,
                 model=model,
@@ -379,10 +387,21 @@ def install_ha_stubs() -> None:
                     return dev
             return None
 
-        def async_update_device(self, device_id: str, **updates) -> DeviceEntry | None:
+        def async_update_device(
+            self,
+            device_id: str,
+            *,
+            remove_config_entry_id: str | None = None,
+            **updates,
+        ) -> DeviceEntry | None:
             dev = self.devices.get(device_id)
             if dev is None:
                 return None
+            if remove_config_entry_id is not None:
+                dev.config_entries.discard(remove_config_entry_id)
+                if not dev.config_entries:
+                    self.devices.pop(device_id, None)
+                    return None
             for key, value in updates.items():
                 setattr(dev, key, value)
             return dev

@@ -127,11 +127,27 @@ class AigostarEntity(CoordinatorEntity[AigostarCoordinator]):
         self._attr_unique_id = device_unique_id(dev_data.iot_id, unique_id_suffix)
         self._attr_device_info = build_device_info(dev_data)
         self._online: bool = dev_data.online
-        self._last_command_mono: float | None = None
+        self._local_last_command_mono: float | None = None
         self._last_offline_mono: float | None = None
         self._command_in_flight: bool = False
         self._last_applied_available: bool | None = None
         self._last_applied_props: dict[str, Any] | None = None
+
+    @property
+    def _last_command_mono(self) -> float | None:
+        dev_data = (self.coordinator.data or {}).get(self._iot_id)
+        if dev_data is not None:
+            return dev_data.last_command_mono
+        return self._local_last_command_mono
+
+    @_last_command_mono.setter
+    def _last_command_mono(self, value: float | None) -> None:
+        self._local_last_command_mono = value
+        dev_data = (self.coordinator.data or {}).get(self._iot_id)
+        if dev_data is not None:
+            dev_data.last_command_mono = value
+            if value is None:
+                dev_data.optimistic_properties.clear()
 
     def _apply_initial_props(self, dev_data: AigostarDeviceData) -> None:
         """Call at the end of a subclass __init__, once its state exists."""
@@ -190,12 +206,21 @@ class AigostarEntity(CoordinatorEntity[AigostarCoordinator]):
 
         props_changed = False
         if new_online and dev_data.properties:
+            cmd_mono = dev_data.last_command_mono
+            grace_secs = max(self._command_grace_seconds, dev_data.command_grace_seconds)
             in_command_grace = (
-                self._last_command_mono is not None
-                and dev_data.poll_started_mono
-                < self._last_command_mono + self._command_grace_seconds
+                cmd_mono is not None
+                and dev_data.poll_started_mono > 0
+                and dev_data.poll_started_mono < cmd_mono + grace_secs
             )
-            if not in_command_grace and dev_data.properties != self._last_applied_props:
+            # While the entity that issued the command is in its grace window,
+            # preserve its exact HA-precision state; sibling entities still
+            # receive dev_data.properties (which carries the coordinator's
+            # optimistic property overlay throughout the grace window).
+            skip_poll_overwrite = (
+                in_command_grace and self._local_last_command_mono is not None
+            )
+            if not skip_poll_overwrite and dev_data.properties != self._last_applied_props:
                 self._apply_props(dev_data.properties)
                 self._last_applied_props = dict(dev_data.properties)
                 props_changed = True

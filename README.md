@@ -162,7 +162,7 @@ The integration uses the same 5-step login flow as the AigoSmart Android app (re
 4. **OAuth Login** — exchange the authCode for an OA session ID
 5. **IoT Session** — exchange the session ID for an iotToken
 
-The session tokens (`iotToken` and `refreshToken`) are stored in the integration's configuration — your password is never stored on disk. The session is reused across Home Assistant restarts and renewed automatically via `refreshToken`. If the refresh token ever expires (for example after Home Assistant has been powered off for an extended period or after a password change), Home Assistant shows a **Reauthenticate** prompt in **Settings** → **Devices & services**.
+The session tokens (`iotToken` and `refreshToken`) are stored in the integration's configuration — your password is never stored on disk. The session is reused across Home Assistant restarts and renewed automatically via `refreshToken`. If the refresh token ever expires (for example after Home Assistant has been powered off for an extended period, after a password change, or once when upgrading directly from a pre-`v2.2.0` release that did not persist session tokens), Home Assistant shows a **Reauthenticate** prompt in **Settings** → **Devices & services**.
 
 Device control is performed via the same API gateway used by the AigoSmart app.
 

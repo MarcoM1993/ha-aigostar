@@ -40,7 +40,6 @@ from .const import (
     IOT_ERR_REQUEST_REQUIRED,
     IOT_ERR_UNAUTHORIZED,
     SCAN_INTERVAL_SECONDS,
-    SESSION_FROM_CONFIG_FLOW,
     SESSION_ISSUED_AT,
     SESSION_REGION_FALLBACK,
     STORED_SESSION_KEYS,
@@ -105,9 +104,7 @@ def stored_session(data: Mapping[str, Any]) -> dict[str, Any] | None:
     if api_base_url is not None and not is_valid_iot_base_url(api_base_url):
         _LOGGER.warning("Aigostar: ignoring stored session with invalid apiBaseUrl %r", api_base_url)
         return None
-    cleaned = dict(session)
-    cleaned.pop(SESSION_FROM_CONFIG_FLOW, None)
-    return cleaned
+    return dict(session)
 
 
 @dataclass
@@ -122,6 +119,8 @@ class AigostarDeviceData:
     device_type: str = DEVICE_TYPE_LIGHT
     type_confirmed: bool = False  # True once the TSL properties proved the type
     last_command_mono: float | None = None
+    command_grace_seconds: float = COMMAND_SHADOW_GRACE_SECONDS
+    optimistic_properties: dict[str, Any] = field(default_factory=dict)
     last_offline_mono: float | None = None
 
 
@@ -151,7 +150,7 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
         self._session: dict[str, Any] = {
             key: value
             for key, value in session.items()
-            if key not in (SESSION_ISSUED_AT, SESSION_FROM_CONFIG_FLOW)
+            if key != SESSION_ISSUED_AT
         }
         self._iot_token: str = str(session["iotToken"])
         self._refresh_token: str = str(session.get("refreshToken") or "")
@@ -501,13 +500,28 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
                 props = dict(prev.properties) if prev else {}
 
             last_cmd_mono = prev.last_command_mono if prev else None
+            cmd_grace_secs = (
+                prev.command_grace_seconds if prev else COMMAND_SHADOW_GRACE_SECONDS
+            )
             last_off_mono = prev.last_offline_mono if prev else None
+            opt_props: dict[str, Any] = {}
 
             # Overlapping poll guards (symmetric for offline and successful commands)
             if last_off_mono is not None and last_off_mono > poll_started:
                 is_online = False
             elif last_cmd_mono is not None and last_cmd_mono > poll_started:
                 is_online = True
+
+            # Preserve optimistic properties across all sibling entities during grace window
+            if (
+                prev
+                and prev.optimistic_properties
+                and last_cmd_mono is not None
+                and poll_started < last_cmd_mono + cmd_grace_secs
+            ):
+                opt_props = dict(prev.optimistic_properties)
+                if is_online:
+                    props = {**props, **opt_props}
 
             if prev is not None and prev.online != is_online:
                 _LOGGER.debug(
@@ -545,6 +559,8 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
                 device_type=device_type,
                 type_confirmed=type_confirmed,
                 last_command_mono=last_cmd_mono,
+                command_grace_seconds=cmd_grace_secs,
+                optimistic_properties=opt_props,
                 last_offline_mono=last_off_mono,
             )
 
@@ -584,7 +600,12 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
             dev_reg.async_update_device(device.id, **updates)
 
     def _remove_stale_devices(self, removed_ids: set[str]) -> None:
-        """Remove devices unbound from the user's cloud account from HA's Device Registry."""
+        """Detach devices unbound from this account from the config entry in Device Registry.
+
+        Using remove_config_entry_id preserves shared devices still bound to
+        another configured Aigostar account while removing devices owned solely
+        by this entry.
+        """
         get_dr = getattr(dr, "async_get", None)
         if not callable(get_dr):
             return
@@ -594,9 +615,11 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
             device = dev_reg.async_get_device(identifiers={(DOMAIN, iot_id)})
             if device is not None:
                 _LOGGER.info(
-                    "Aigostar [%s]: removing device unbound from account", iot_id[:8]
+                    "Aigostar [%s]: detaching device unbound from account", iot_id[:8]
                 )
-                dev_reg.async_remove_device(device.id)
+                dev_reg.async_update_device(
+                    device.id, remove_config_entry_id=self.entry.entry_id
+                )
 
     def _registered_device_type(self, iot_id: str) -> str | None:
         """Type of the main entity this device already has in the registry."""
@@ -666,8 +689,15 @@ class AigostarCoordinator(DataUpdateCoordinator[dict[str, AigostarDeviceData]]):
         now = time.monotonic()
         if self.data and iot_id in self.data:
             dev_data = self.data[iot_id]
+            in_prev_grace = (
+                dev_data.last_command_mono is not None
+                and now < dev_data.last_command_mono + dev_data.command_grace_seconds
+            )
+            base_opt = dev_data.optimistic_properties if in_prev_grace else {}
             dev_data.online = True
             dev_data.last_command_mono = now
+            dev_data.command_grace_seconds = grace_seconds
+            dev_data.optimistic_properties = {**base_opt, **items}
             dev_data.last_offline_mono = None
             dev_data.properties = {**dev_data.properties, **items}
             self.async_update_listeners()

@@ -22,7 +22,6 @@ from custom_components.aigostar.const import (  # noqa: E402
     CONF_PASSWORD,
     CONF_SESSION,
     DOMAIN,
-    SESSION_FROM_CONFIG_FLOW,
     STORED_SESSION_KEYS,
 )
 from custom_components.aigostar.coordinator import AigostarCoordinator  # noqa: E402
@@ -177,17 +176,16 @@ class TestStoredSession(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(coordinator.last_update_success)
         self.assertEqual(entry.reauth_started, 1)
 
-    async def test_unreachable_cloud_at_setup_raises_not_ready_without_wiping_flow_flag(self) -> None:
+    async def test_unreachable_cloud_at_setup_raises_not_ready_and_preserves_session(self) -> None:
         self.cloud.valid_tokens = set()
         self.cloud.refresh_error = AigostarConnectionError("Network error: timed out")
-        stored = _stored(age=600, **{SESSION_FROM_CONFIG_FLOW: True})
+        stored = _stored(age=600)
         entry = _entry(stored)
 
         # Real HA contract: UpdateFailed at first refresh becomes ConfigEntryNotReady
         with self.assertRaises(ConfigEntryNotReady):
             await _setup(entry)
-        # SESSION_FROM_CONFIG_FLOW is preserved in storage because first refresh did not succeed
-        self.assertTrue(entry.data[CONF_SESSION].get(SESSION_FROM_CONFIG_FLOW))
+        self.assertEqual(dict(entry.data[CONF_SESSION]), stored)
 
     async def test_renewal_while_running_is_kept(self) -> None:
         self.cloud.valid_tokens = {"stored-token"}
@@ -244,15 +242,15 @@ class TestConfigFlowSession(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(stored["iotToken"], "login-token-1")
             self.assertEqual(stored["refreshToken"], "login-refresh-1")
             self.assertNotIn("refreshTokenExpire", stored)
-            self.assertIs(stored[SESSION_FROM_CONFIG_FLOW], True)
             self.assertEqual(cloud.login_calls, 1)
 
             cloud.valid_tokens = {"login-token-1"}
             entry = ConfigEntry(entry_id="e1", data=result["data"])
-            _, coordinator = await _setup(entry)
+            hass, coordinator = await _setup(entry)
             self.assertEqual(cloud.login_calls, 1)
             self.assertEqual(coordinator._iot_token, "login-token-1")
-            self.assertNotIn(SESSION_FROM_CONFIG_FLOW, entry.data[CONF_SESSION])
+            # Zero extra .storage/core.config_entries writes on initial setup!
+            self.assertEqual(hass.config_entries.entry_updates, 0)
 
 
 if __name__ == "__main__":

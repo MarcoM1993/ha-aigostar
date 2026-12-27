@@ -25,6 +25,7 @@ from homeassistant.components.light import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import (
@@ -403,8 +404,18 @@ class AigostarLight(AigostarEntity, LightEntity):
             else:
                 items[PROP_BRIGHTNESS] = self._ha_to_aigo_brightness(new_brightness)
 
-        for request in requests:
-            if not await self._async_send(request):
+        for index, request in enumerate(requests):
+            try:
+                sent = await self._async_send(request)
+            except HomeAssistantError:
+                if index > 0:
+                    # Request 1 (LightSwitch=1 + Brightness) already succeeded on the bulb
+                    self._is_on = True
+                    self._brightness = target_brightness
+                    self._color_mode = ColorMode.COLOR_TEMP
+                    self.async_write_ha_state()
+                raise
+            if not sent:
                 return
 
         self._is_on = True
