@@ -10,7 +10,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DEVICE_TYPE_AIR_FRYER, DOMAIN, FRYER_PROGRAMS, PROP_FRYER_PROGRAM
-from .coordinator import AigostarCoordinator, AigostarDeviceData
+from .coordinator import AigostarCoordinator, AigostarDeviceData, get_coordinator
 from .devices import to_int
 from .entity import AigostarEntity, async_setup_device_entities
 
@@ -23,7 +23,7 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    coordinator: AigostarCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = get_coordinator(hass, entry)
 
     async_setup_device_entities(
         hass,

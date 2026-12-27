@@ -126,10 +126,41 @@ class TestKettle(unittest.IsolatedAsyncioTestCase):
         with cloud:
             hass, entry, coord = await async_setup_coordinator()
             kettle = (await async_setup_platform(hass, entry, coord, setup_water_heaters))["kettle"]
+            keep_warm = (await async_setup_platform(hass, entry, coord, setup_switches))[
+                "kettle_keepwarm_switch"
+            ]
             cloud.set_errors["kettle"] = AlibabaIoTError(9201, {"code": 9201})
             await kettle.async_turn_on()
             self.assertFalse(kettle.available)
+            self.assertFalse(keep_warm.available)
             self.assertEqual(kettle.current_operation, "off")
+
+    async def test_legacy_ha_2026_3_water_heater_attribute_names(self) -> None:
+        import importlib
+        from homeassistant.components import water_heater as ha_wh
+        import custom_components.aigostar.water_heater as kettle_mod
+
+        class LegacyWaterHeaterEntity:
+            _attr_current_temperature = None
+            _attr_target_temperature = None
+            _attr_temperature_unit = None
+
+        orig_cls = ha_wh.WaterHeaterEntity
+        try:
+            ha_wh.WaterHeaterEntity = LegacyWaterHeaterEntity
+            importlib.reload(kettle_mod)
+            self.assertEqual(kettle_mod._ATTR_CURRENT, "_attr_current_temperature")
+            with _kettle_cloud():
+                hass, entry, coord = await async_setup_coordinator()
+                kettle = (
+                    await async_setup_platform(hass, entry, coord, kettle_mod.async_setup_entry)
+                )["kettle"]
+                self.assertEqual(kettle._attr_current_temperature, 21)
+                self.assertEqual(kettle._attr_target_temperature, 80)
+                self.assertEqual(kettle._attr_temperature_unit, "°C")
+        finally:
+            ha_wh.WaterHeaterEntity = orig_cls
+            importlib.reload(kettle_mod)
 
 
 if __name__ == "__main__":

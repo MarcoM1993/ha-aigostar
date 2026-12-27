@@ -94,8 +94,8 @@ Gateways: the check sits before the registry because earlier versions registered
 
 ```
 custom_components/aigostar/
-├── __init__.py      — Entry setup, coordinator initialization, service registration
-├── alibaba_api.py   — Full API client: login flow, device list, property get/set
+├── __init__.py      — Entry setup/unload, v5->v6 migration, sync_devices service registration
+├── alibaba_api.py   — Async aiohttp client (AigostarCloud): login flow, device list, TSL & property get/set
 ├── brand/           — Integration icons for HA 2026.3+ (icon.png, icon@2x.png)
 ├── config_flow.py   — HA config flow: email/password → optional verification code
 ├── const.py         — Constants: API keys, TSL property names, conversion ranges
@@ -118,12 +118,13 @@ custom_components/aigostar/
 
 ## Key Technical Details
 
-- **Online/offline detection**: `/thing/properties/get` returns Alibaba Cloud's cached TSL shadow even when a bulb has no mains power. `AigostarCoordinator` polls `/uc/listBindingByAccount` every 30s to check real `status == 1` (online) and only queries `/thing/properties/get` for online bulbs; unpowered bulbs stay `unavailable` and `code=9201` (`device offline`) marks them unavailable immediately.
-- **Token refresh**: iotToken expires (default 7200s). Refreshed automatically before expiry (30m margin) or reactively on 401/20050 via `refreshToken` with full re-login fallback. If the device list refuses the token a refresh has just issued (the refresh answered, but the cloud does not take its token), that poll fails; if the list refuses it again at the next poll, the coordinator logs in once, through the same token lock and 180 s failure cooldown, and retries the list once (at the first refresh, during setup, it logs in at once: a failed setup builds a new coordinator, which would only refresh again). A passing refusal therefore costs no login, the one call that can ask for a verification code. Whenever the device list refuses a login's token, whether the login followed a failed refresh or a refused refreshed token, the cooldown starts, so it never logs in at every poll. If a concurrent call renewed the token with a refresh in the meantime, the list tries that token and logs in if it is refused too: the cooldown only follows a login. Per-device calls (properties, commands, TSL) never escalate to a login: they can be refused while the session is good (issue #27).
-- **Stored session**: the session (`const.STORED_SESSION_KEYS` plus `issuedAt`) is kept in the config entry under `session`, written by the config flow and by the coordinator on every renewal. The config flow adds `fromConfigFlow` (`SESSION_FROM_CONFIG_FLOW`, not a stored key): `stored_session()` takes it off and the coordinator stores the session again without it, so only the setup right after the flow sees it. Setup reuses it instead of a full login (which can trigger `UC/NEED_SECURITY_CODE`); a refused token goes through the renewal above. A login refused during the first refresh raises `ConfigEntryAuthFailed`, as a login refused at setup does. A session field needed after a restart is added to `STORED_SESSION_KEYS`.
-- **Device sync**: New devices auto-detected every 30s by the coordinator. Immediate refresh via `aigostar.sync_devices` service.
+- **Transport**: `AigostarCloud` (`alibaba_api.py`) uses an isolated `aiohttp.ClientSession` per account (`async_create_clientsession(hass, cookie_jar=aiohttp.DummyCookieJar())`) with HTTP/1.1 keep-alive, Home Assistant's pre-loaded SSL context, strict total timeouts, disabled redirects, and host allowlisting (`*.aliyuncs.com` / `*.aliyun.com` / `*.aigostar.com`).
+- **Online/offline detection**: `/thing/properties/get` returns Alibaba Cloud's cached TSL shadow even when a bulb has no mains power. `AigostarCoordinator` polls `/uc/listBindingByAccount` every 30s to check real `status == 1` (online) and only queries `/thing/properties/get` for online bulbs; unpowered bulbs stay `unavailable` and `code=9201` (`device offline`) marks them unavailable immediately across all sibling entities of that device.
+- **Token refresh & UI re-authentication**: user passwords are **never** persisted in `ConfigEntry.data` (`VERSION = 6`; `async_migrate_entry` automatically scrubs legacy `password` fields and migrates `unique_id` from `"aigostar_account"` to the cloud `identityId` for multi-account support). `iotToken` (default 7200s) is renewed automatically before expiry or reactively on 401/20050 via `refreshToken` (`/account/checkOrRefreshSession`). Transient network failures (`AigostarConnectionError`) enter a 180s cooldown without demanding re-authentication. If `refreshToken` itself is expired/revoked (or if a freshly refreshed token is refused at two consecutive `listBindingByAccount` polls), `ConfigEntryAuthFailed` is raised and Home Assistant prompts the user via `async_step_reauth` / `async_step_verify`. Per-device `get_properties` 401/20050 errors during a poll where `listBindingByAccount` already validated the token do not trigger token refreshes or storage writes (issue #27).
+- **Stored session**: the session (`const.STORED_SESSION_KEYS` plus `issuedAt`) is kept in `ConfigEntry.data["session"]` alongside `email` and a per-entry `device_id` (`cuid`, preserving `LEGACY_DEVICE_ID` on migrated entries).
+- **Device sync**: New devices auto-detected every 30s across all pages of `listBindingByAccount`, and unbound devices are pruned from the Device Registry. Immediate refresh via `aigostar.sync_devices` (with optional `config_entry_id`).
 - **Polling interval**: 30 seconds (`SCAN_INTERVAL_SECONDS` in const.py).
-- **Region**: a session exists only in the region that created it (error 26101), so every IoT call (device list, properties, TSL, token refresh) goes to the account's gateway, `{region}.api-iot.aliyuncs.com`. `full_login_sync` derives it from the region id in the OA host and returns it as `apiBaseUrl`. It is stored with the session (`STORED_SESSION_KEYS`), so it survives refreshes (their answer carries none) and restarts, and the coordinator binds it to every call. A stored session without `apiBaseUrl` predates it and was created on eu-central-1, the default. When no region id can be read it falls back to eu-central-1 with a warning, as when region discovery fails; a failed discovery also marks the session `regionFallback`, and setup does not reuse a marked session, so the next start logs in again and retries the discovery. The one exception is the setup right after the config flow, which reuses the session the flow has just created even when it is marked (`fromConfigFlow`), instead of a second login right after the flow's; it stores the session still marked `regionFallback`, so the start after it logs in again. The region answer's `regionId` and `apiGatewayEndpoint` are only logged, at debug level. Diagnostics report the gateway host as `iot_gateway`.
+- **Region**: a session exists only in the region that created it (error 26101), so every IoT call goes to the account's validated gateway, `{region}.api-iot.aliyuncs.com` (`apiBaseUrl` in `STORED_SESSION_KEYS`). Diagnostics report the gateway host as `iot_gateway` along with `session_health`.
 - **OA login quirk**: `oauthPlateform` must be integer `23`, not string. Field name is intentionally misspelled (matches the API).
 
 ## Development Workflow
@@ -173,28 +174,25 @@ python3 -m unittest discover -s tests -t .  # without pytest
 
 ### Deploy to Home Assistant (dev/test)
 ```bash
-# Set up SSH password file
-python3 -c "f=open('/tmp/.sshpw','w'); f.write('YOUR_PASSWORD'); f.close()"
-
-# Sync files to HA
-sshpass -f /tmp/.sshpw rsync -av -e "ssh -o PreferredAuthentications=password -o StrictHostKeyChecking=no" \
+# Sync files over key-authenticated SSH (never write plaintext passwords in /tmp)
+rsync -av -e "ssh -o StrictHostKeyChecking=accept-new" \
   custom_components/aigostar/ USER@HA_IP:/config/custom_components/aigostar/
 
-# Restart HA via API
-curl -s -X POST -H "Authorization: Bearer YOUR_TOKEN" \
-  http://HA_IP:8123/api/services/homeassistant/restart
+# Restart HA via API (reading Authorization header from a 0600 file: "Authorization: Bearer <TOKEN>")
+curl -s -X POST -H @~/.config/ha_auth_header \
+  https://HA_HOST:8123/api/services/homeassistant/restart
 ```
 
 ### Testing commands via HA API
 ```bash
 # Turn on with brightness and color temp
-curl -X POST -H "Authorization: Bearer TOKEN" -H "Content-Type: application/json" \
+curl -X POST -H @~/.config/ha_auth_header -H "Content-Type: application/json" \
   -d '{"entity_id": "light.ENTITY", "brightness": 128, "color_temp_kelvin": 3500}' \
-  http://HA_IP:8123/api/services/light/turn_on
+  https://HA_HOST:8123/api/services/light/turn_on
 
 # Call sync service
-curl -X POST -H "Authorization: Bearer TOKEN" -H "Content-Type: application/json" \
-  -d '{}' http://HA_IP:8123/api/services/aigostar/sync_devices
+curl -X POST -H @~/.config/ha_auth_header -H "Content-Type: application/json" \
+  -d '{}' https://HA_HOST:8123/api/services/aigostar/sync_devices
 ```
 
 ## Language

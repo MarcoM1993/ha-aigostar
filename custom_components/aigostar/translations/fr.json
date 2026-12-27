@@ -15,16 +15,26 @@
         "data": {
           "security_code": "Code de vérification"
         }
+      },
+      "reauth_confirm": {
+        "title": "Réauthentifier le compte Aigostar",
+        "description": "La session pour {email} a expiré. Entrez votre mot de passe AigoSmart pour vous reconnecter.",
+        "data": {
+          "password": "Mot de passe"
+        }
       }
     },
     "error": {
-      "cannot_connect": "Échec de la connexion. Vérifiez votre email et votre mot de passe.",
+      "cannot_connect": "Impossible de se connecter au cloud Aigostar. Réessayez plus tard.",
+      "invalid_auth": "Email ou mot de passe invalide.",
       "code_not_sent": "Le code de vérification n'a pas pu être envoyé. La raison figure dans le journal de Home Assistant.",
       "invalid_code": "Code de vérification invalide. Réessayez.",
       "unknown": "Erreur inattendue. Consultez les logs de Home Assistant."
     },
     "abort": {
-      "already_configured": "Le compte Aigostar est déjà configuré."
+      "already_configured": "Le compte Aigostar est déjà configuré.",
+      "reauth_successful": "La réauthentification a réussi.",
+      "reauth_account_mismatch": "Le compte connecté ne correspond pas au compte configuré."
     }
   },
   "entity": {
@@ -135,7 +145,13 @@
   "services": {
     "sync_devices": {
       "name": "Synchroniser les appareils",
-      "description": "Relancer la découverte de tous les appareils depuis le cloud Aigostar."
+      "description": "Relancer la découverte de tous les appareils depuis le cloud Aigostar.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Compte",
+          "description": "Entrée de configuration Aigostar facultative à actualiser (omettre pour actualiser tous les comptes configurés)."
+        }
+      }
     }
   }
 }

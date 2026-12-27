@@ -112,7 +112,7 @@ Click the button above, or manually:
 2. Go to **Integrations** → **⋮** (top right) → **Custom repositories**
 3. Add this repository URL: `https://github.com/MarcoM1993/ha-aigostar`
 4. Select **Integration** as the category
-5. Click **Add**, then find **Aigostar Smart Lights** in the list and install it
+5. Click **Add**, then find **Aigostar Smart** in the list and install it
 6. Restart Home Assistant
 
 ### Beta versions
@@ -138,10 +138,10 @@ When the stable version comes out, HACS offers it as an update. Turn the switch 
 Or manually:
 
 1. Go to **Settings** → **Devices & Services** → **Add Integration**
-2. Search for **Aigostar Smart Lights**
+2. Search for **Aigostar Smart**
 3. Enter your **AigoSmart** account email and password
 4. If the server requests a verification code, enter the code sent to your email
-5. All devices linked to your account will be discovered automatically
+5. All devices linked to your account will be discovered automatically (you can repeat this step to add multiple AigoSmart accounts)
 
 ## Services
 
@@ -162,7 +162,7 @@ The integration uses the same 5-step login flow as the AigoSmart Android app (re
 4. **OAuth Login** — exchange the authCode for an OA session ID
 5. **IoT Session** — exchange the session ID for an iotToken
 
-The session is kept in the integration's configuration and reused when Home Assistant restarts. When the cloud no longer accepts it, the integration renews it with the refresh token, and runs the full login again only if that fails too. A full login can make the server ask for an email verification code, so fewer logins mean fewer codes.
+The session tokens (`iotToken` and `refreshToken`) are stored in the integration's configuration — your password is never stored on disk. The session is reused across Home Assistant restarts and renewed automatically via `refreshToken`. If the refresh token ever expires (for example after Home Assistant has been powered off for an extended period, after a password change, or once when upgrading directly from a pre-`v2.2.0` release that did not persist session tokens), Home Assistant shows a **Reauthenticate** prompt in **Settings** → **Devices & services**.
 
 Device control is performed via the same API gateway used by the AigoSmart app.
 

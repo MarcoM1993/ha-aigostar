@@ -1,3 +1,11 @@
 sync_devices:
   name: Sync devices
-  description: Re-discover all devices from your Aigostar account and add new ones.
+  description: Re-discover all devices from your Aigostar account(s) and add new ones.
+  fields:
+    config_entry_id:
+      name: Account
+      description: Optional Aigostar config entry to refresh (omit to refresh all configured accounts).
+      required: false
+      selector:
+        config_entry:
+          integration: aigostar

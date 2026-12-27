@@ -30,17 +30,17 @@ jobs:
     runs-on: ubuntu-latest
     if: github.repository == 'MarcoM1993/ha-aigostar'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
-          python-version: "3.12"
+          python-version: "3.14"
 
       - name: Run unit tests
         run: |
-          pip install pytest
+          pip install aiohttp cryptography voluptuous pytest
           pytest -q
 
       - name: Work out version and notes
@@ -65,10 +65,12 @@ jobs:
 
           # Same bump rules as release.yml, so the pre-release carries the next stable version.
           CURRENT="${LAST_TAG#v}"
+          if ! [[ "$CURRENT" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid SemVer tag '${LAST_TAG}'"
+            exit 1
+          fi
           COMMITS=$(git log "${LAST_TAG}..HEAD" --pretty=format:"%s")
-          MAJOR=$(echo "$CURRENT" | cut -d. -f1)
-          MINOR=$(echo "$CURRENT" | cut -d. -f2)
-          PATCH=$(echo "$CURRENT" | cut -d. -f3)
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$CURRENT"
           if echo "$COMMITS" | grep -qE "^feat(\(.+\))?!:|BREAKING CHANGE"; then
             MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0
           elif echo "$COMMITS" | grep -qE "^feat(\(.+\))?:"; then
@@ -120,10 +122,10 @@ jobs:
           import os
 
           path = "custom_components/aigostar/manifest.json"
-          with open(path) as f:
+          with open(path, encoding="utf-8") as f:
               data = json.load(f)
           data["version"] = os.environ["VERSION"]
-          with open(path, "w") as f:
+          with open(path, "w", encoding="utf-8") as f:
               json.dump(data, f, indent=2)
               f.write("\n")
           PYEOF
