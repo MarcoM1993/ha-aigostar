@@ -5,14 +5,12 @@ from collections.abc import Mapping
 import logging
 from typing import Any
 
-import aiohttp
 import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.typing import ConfigType
 
 from .alibaba_api import LEGACY_DEVICE_ID, AigostarCloud
@@ -24,7 +22,12 @@ from .const import (
     DOMAIN,
     LEGACY_UNIQUE_ID,
 )
-from .coordinator import AigostarCoordinator, account_unique_id, stored_session
+from .coordinator import (
+    AigostarCoordinator,
+    account_unique_id,
+    async_get_aigostar_clientsession,
+    stored_session,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -108,9 +111,7 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
 
 def _create_cloud_client(hass: HomeAssistant, device_id: str) -> AigostarCloud:
-    http_session = async_create_clientsession(
-        hass, cookie_jar=aiohttp.DummyCookieJar()
-    )
+    http_session = async_get_aigostar_clientsession(hass)
     return AigostarCloud(http_session, device_id=device_id)
 
 
@@ -138,7 +139,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await coordinator.async_config_entry_first_refresh()
     except Exception:
         await coordinator.async_shutdown()
-        await cloud.async_close()
         raise
 
     devices = coordinator.data or {}
@@ -159,10 +159,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         hass.data[DOMAIN].pop(entry.entry_id, None)
         entry.runtime_data = None
         await coordinator.async_shutdown()
-        await cloud.async_close()
         raise
 
-    entry.async_on_unload(cloud.async_close)
     return True
 
 

@@ -39,7 +39,10 @@ from custom_components.aigostar.const import (  # noqa: E402
     DOMAIN,
     LEGACY_UNIQUE_ID,
 )
-from custom_components.aigostar.coordinator import AigostarCoordinator  # noqa: E402
+from custom_components.aigostar.coordinator import (  # noqa: E402
+    AigostarCoordinator,
+    async_get_aigostar_clientsession,
+)
 from custom_components.aigostar.light import async_setup_entry as setup_lights  # noqa: E402
 from custom_components.aigostar.sensor import async_setup_entry as setup_sensors  # noqa: E402
 from custom_components.aigostar.switch import async_setup_entry as setup_switches  # noqa: E402
@@ -296,7 +299,7 @@ class TestAigostarIntegration(unittest.IsolatedAsyncioTestCase):
             cloud1.valid_tokens = set()
             with self.assertRaises(ConfigEntryNotReady):
                 await async_setup_entry(hass, e1)
-            self.assertTrue(cloud1.closed)
+            self.assertFalse(cloud1.closed)
 
             cloud1.refresh_error = None
             cloud1.valid_tokens = None
@@ -304,6 +307,12 @@ class TestAigostarIntegration(unittest.IsolatedAsyncioTestCase):
 
         with cloud2:
             self.assertTrue(await async_setup_entry(hass, e2))
+
+        # Shared cookie-less HA-managed ClientSession is reused and never manually closed
+        shared_s1 = async_get_aigostar_clientsession(hass)
+        shared_s2 = async_get_aigostar_clientsession(hass)
+        self.assertIs(shared_s1, shared_s2)
+        self.assertFalse(shared_s1.closed)
 
         self.assertIsNotNone(e1.runtime_data)
         self.assertIsNotNone(e2.runtime_data)
@@ -338,15 +347,16 @@ class TestAigostarIntegration(unittest.IsolatedAsyncioTestCase):
         await hass.services.async_call(DOMAIN, "sync_devices")
         self.assertGreater(len(cloud2.base_urls), before2)
 
-        # Unload entry_one cleanly while entry_two stays active
+        # Unload entry_one cleanly while entry_two stays active (never closes HA session)
         self.assertTrue(await async_unload_entry(hass, e1))
         self.assertIsNone(e1.runtime_data)
-        self.assertTrue(cloud1.closed)
+        self.assertFalse(cloud1.closed)
         self.assertIn("entry_two", hass.data[DOMAIN])
 
         self.assertTrue(await async_unload_entry(hass, e2))
-        self.assertTrue(cloud2.closed)
+        self.assertFalse(cloud2.closed)
         self.assertEqual(hass.data[DOMAIN], {})
+        self.assertFalse(shared_s1.closed)
 
 
 if __name__ == "__main__":

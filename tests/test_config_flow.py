@@ -55,7 +55,7 @@ class TestConfigFlowAndReauth(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(result["data"][CONF_DEVICE_ID])
         self.assertNotEqual(result["data"][CONF_DEVICE_ID], LEGACY_DEVICE_ID)
         self.assertIn(CONF_SESSION, result["data"])
-        self.assertTrue(cloud.closed)
+        self.assertFalse(cloud.closed)
 
     async def test_multi_account_allows_distinct_accounts_and_aborts_duplicate_before_login(self) -> None:
         hass = HomeAssistant()

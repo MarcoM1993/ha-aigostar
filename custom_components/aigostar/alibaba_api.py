@@ -399,10 +399,6 @@ class AigostarCloud:
         self._timeout = aiohttp.ClientTimeout(total=timeout)
         self._limit = asyncio.Semaphore(MAX_CONCURRENT_REQUESTS)
 
-    async def async_close(self) -> None:
-        """Close the HTTP session (once the account's entry is unloaded)."""
-        await self._session.close()
-
     # ------------------------------------------------------------------
     # Transport
     # ------------------------------------------------------------------

@@ -280,9 +280,23 @@ def install_ha_stubs() -> None:
     def callback(func):
         return func
 
+    class _ManagedClientSessionStub:
+        """Simulates HA's managed ClientSession where manual close() triggers frame warning."""
+
+        def __init__(self, cookie_jar=None) -> None:
+            self.cookie_jar = cookie_jar
+            self.closed = False
+
+        async def close(self) -> None:
+            raise AssertionError(
+                "Integration must not manually close a Home Assistant managed ClientSession"
+            )
+
     def async_create_clientsession(
         hass, verify_ssl: bool = True, auto_cleanup: bool = True, *, cookie_jar=None, **kwargs
     ):
+        if auto_cleanup:
+            return _ManagedClientSessionStub(cookie_jar=cookie_jar)
         import aiohttp
 
         return aiohttp.ClientSession(cookie_jar=cookie_jar)
