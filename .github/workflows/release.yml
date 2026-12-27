@@ -5,37 +5,63 @@ on:
     branches: [main]
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
 
 jobs:
-  release:
-    name: Auto Release
+  test:
+    name: Verify Before Release
     runs-on: ubuntu-latest
     if: "!startsWith(github.event.head_commit.message, 'chore(release):')"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.14"
+      - name: Install dependencies
+        run: pip install aiohttp cryptography voluptuous pytest
+      - name: Check syntax & run unit tests
+        run: |
+          find custom_components tests -name "*.py" -exec python -m py_compile {} +
+          pytest -v
+
+  release:
+    name: Auto Release
+    needs: [test]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    if: "!startsWith(github.event.head_commit.message, 'chore(release):')"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
-          token: ${{ secrets.RELEASE_SECRET }}
+          persist-credentials: false
 
       - name: Configure git
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      - name: Get last tag
+      - name: Get last stable tag
         id: last_tag
         run: |
-          TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "Last tag: ${TAG:-none}"
+          set -euo pipefail
+          TAG=$(git describe --tags --abbrev=0 --match 'v[0-9]*' --exclude 'v*-*' 2>/dev/null || echo "")
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Last stable tag: ${TAG:-none}"
 
       - name: Analyze commits and determine bump
         id: bump
+        env:
+          LAST_TAG: ${{ steps.last_tag.outputs.tag }}
         run: |
-          LAST_TAG="${{ steps.last_tag.outputs.tag }}"
-
+          set -euo pipefail
           if [ -z "$LAST_TAG" ]; then
             CURRENT=$(python3 -c "import json; print(json.load(open('custom_components/aigostar/manifest.json'))['version'])")
             COMMITS=$(git log --pretty=format:"%s")
@@ -44,15 +70,18 @@ jobs:
             COMMITS=$(git log "${LAST_TAG}..HEAD" --pretty=format:"%s")
           fi
 
+          if ! [[ "$CURRENT" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid SemVer version '${CURRENT}'"
+            exit 1
+          fi
+
           if [ -z "$COMMITS" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "No new commits since last tag, skipping"
             exit 0
           fi
 
-          MAJOR=$(echo "$CURRENT" | cut -d. -f1)
-          MINOR=$(echo "$CURRENT" | cut -d. -f2)
-          PATCH=$(echo "$CURRENT" | cut -d. -f3)
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$CURRENT"
 
           BUMP="patch"
           if echo "$COMMITS" | grep -qE "^feat(\(.+\))?!:|BREAKING CHANGE"; then
@@ -61,35 +90,37 @@ jobs:
             BUMP="minor"
           fi
 
-          case $BUMP in
+          case "$BUMP" in
             major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0 ;;
             minor) MINOR=$((MINOR + 1)); PATCH=0 ;;
             patch) PATCH=$((PATCH + 1)) ;;
           esac
 
           NEW_VERSION="${MAJOR}.${MINOR}.${PATCH}"
-          echo "version=$NEW_VERSION" >> "$GITHUB_OUTPUT"
-          echo "bump=$BUMP" >> "$GITHUB_OUTPUT"
+          echo "version=${NEW_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "bump=${BUMP}" >> "$GITHUB_OUTPUT"
           echo "skip=false" >> "$GITHUB_OUTPUT"
-          echo "Bump: $BUMP ($CURRENT -> $NEW_VERSION)"
+          echo "Bump: ${BUMP} (${CURRENT} -> ${NEW_VERSION})"
 
       - name: Generate changelog
         if: steps.bump.outputs.skip != 'true'
         id: changelog
+        env:
+          LAST_TAG: ${{ steps.last_tag.outputs.tag }}
         run: |
-          LAST_TAG="${{ steps.last_tag.outputs.tag }}"
+          set -euo pipefail
           if [ -z "$LAST_TAG" ]; then
-            RANGE=""
+            COMMITS=$(git log --pretty=format:"%s")
           else
-            RANGE="${LAST_TAG}..HEAD"
+            COMMITS=$(git log "${LAST_TAG}..HEAD" --pretty=format:"%s")
           fi
 
-          FEATURES=$(git log $RANGE --pretty=format:"%s" | grep -E "^feat(\(.+\))?:?" | sed -E 's/^feat(\([^)]*\))?!?:\s*//' || true)
-          FIXES=$(git log $RANGE --pretty=format:"%s" | grep -E "^fix(\(.+\))?:?" | sed -E 's/^fix(\([^)]*\))?!?:\s*//' || true)
-          OTHERS=$(git log $RANGE --pretty=format:"%s" | grep -vE "^(feat|fix|chore|ci|docs|style|refactor|test)(\(.+\))?:?" || true)
+          FEATURES=$(echo "$COMMITS" | grep -E "^feat(\(.+\))?!?:" | sed -E 's/^feat(\([^)]*\))?!?:[[:space:]]*//' || true)
+          FIXES=$(echo "$COMMITS" | grep -E "^fix(\(.+\))?!?:" | sed -E 's/^fix(\([^)]*\))?!?:[[:space:]]*//' || true)
+          OTHERS=$(echo "$COMMITS" | grep -vE "^(feat|fix|chore|ci|docs|style|refactor|test)(\(.+\))?!?:" || true)
 
+          NOTES="$RUNNER_TEMP/release_notes.md"
           {
-            echo "body<<ENDOFCHANGELOG"
             if [ -n "$FEATURES" ]; then
               echo "### Features"
               echo "$FEATURES" | while IFS= read -r line; do [ -n "$line" ] && echo "- $line"; done
@@ -105,28 +136,40 @@ jobs:
               echo "$OTHERS" | while IFS= read -r line; do [ -n "$line" ] && echo "- $line"; done
               echo ""
             fi
-            echo "ENDOFCHANGELOG"
-          } >> "$GITHUB_OUTPUT"
+          } > "$NOTES"
+          echo "notes=${NOTES}" >> "$GITHUB_OUTPUT"
 
       - name: Bump version in manifest.json
         if: steps.bump.outputs.skip != 'true'
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
         run: |
-          VERSION="${{ steps.bump.outputs.version }}"
-          python3 << PYEOF
+          set -euo pipefail
+          python3 - << 'PYEOF'
           import json
+          import os
+          import re
+
+          version = os.environ["VERSION"]
+          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
+              raise SystemExit(f"Invalid version: {version!r}")
           path = "custom_components/aigostar/manifest.json"
-          with open(path) as f:
+          with open(path, encoding="utf-8") as f:
               data = json.load(f)
-          data["version"] = "${VERSION}"
-          with open(path, "w") as f:
+          data["version"] = version
+          with open(path, "w", encoding="utf-8") as f:
               json.dump(data, f, indent=2)
               f.write("\n")
           PYEOF
 
       - name: Commit, tag, and push
         if: steps.bump.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_SECRET }}
+          VERSION: ${{ steps.bump.outputs.version }}
         run: |
-          VERSION="${{ steps.bump.outputs.version }}"
+          set -euo pipefail
+          gh auth setup-git
           git add custom_components/aigostar/manifest.json
           git diff --cached --quiet && echo "No version change" && exit 0
           git commit -m "chore(release): v${VERSION}"
@@ -137,22 +180,30 @@ jobs:
         if: steps.bump.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.RELEASE_SECRET }}
+          VERSION: ${{ steps.bump.outputs.version }}
+          NOTES: ${{ steps.changelog.outputs.notes }}
         run: |
-          VERSION="${{ steps.bump.outputs.version }}"
-          cat << 'NOTES' > /tmp/release_notes.md
-          ${{ steps.changelog.outputs.body }}
-          NOTES
+          set -euo pipefail
           gh release create "v${VERSION}" \
             --title "v${VERSION}" \
-            --notes-file /tmp/release_notes.md \
-            --latest
+            --notes-file "$NOTES" \
+            --latest \
+            --verify-tag
 
       - name: Merge-back to dev
         if: steps.bump.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_SECRET }}
+          VERSION: ${{ steps.bump.outputs.version }}
         run: |
-          VERSION="${{ steps.bump.outputs.version }}"
+          set -euo pipefail
+          gh auth setup-git
           git fetch origin dev
           git checkout dev
-          git merge main --no-edit -m "chore: merge-back v${VERSION} to dev"
-          git push origin dev
-          echo "Merged main (v${VERSION}) back into dev"
+          if git merge main --no-edit -m "chore: merge-back v${VERSION} to dev"; then
+            git push origin dev
+            echo "Merged main (v${VERSION}) back into dev"
+          else
+            git merge --abort || true
+            echo "::warning::Automatic merge-back of v${VERSION} into dev had conflicts; sync dev manually."
+          fi
