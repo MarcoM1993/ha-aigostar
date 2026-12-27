@@ -1,6 +1,6 @@
 {
   "domain": "aigostar",
-  "name": "Aigostar Smart Lights",
+  "name": "Aigostar Smart",
   "codeowners": [
     "@MarcoM1993"
   ],
@@ -9,6 +9,8 @@
   "documentation": "https://github.com/MarcoM1993/ha-aigostar",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/MarcoM1993/ha-aigostar/issues",
-  "requirements": [],
+  "requirements": [
+    "cryptography>=42.0.0"
+  ],
   "version": "2.3.0"
 }

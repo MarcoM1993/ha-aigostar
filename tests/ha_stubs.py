@@ -1,13 +1,15 @@
-"""Minimal Home Assistant stubs so the unit tests run without HA installed.
+"""High-fidelity Home Assistant stubs so the unit tests run without HA installed.
 
 Import this module before anything from custom_components.aigostar.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from enum import IntFlag
 import sys
 from types import MappingProxyType
 import types
+from typing import Any
 
 
 def install_ha_stubs() -> None:
@@ -21,6 +23,9 @@ def install_ha_stubs() -> None:
     ha_core = types.ModuleType("homeassistant.core")
     ha_exceptions = types.ModuleType("homeassistant.exceptions")
     ha_helpers = types.ModuleType("homeassistant.helpers")
+    ha_aiohttp = types.ModuleType("homeassistant.helpers.aiohttp_client")
+    ha_cv = types.ModuleType("homeassistant.helpers.config_validation")
+    ha_typing = types.ModuleType("homeassistant.helpers.typing")
     ha_dev_reg = types.ModuleType("homeassistant.helpers.device_registry")
     ha_ent_reg = types.ModuleType("homeassistant.helpers.entity_registry")
     ha_ent_plat = types.ModuleType("homeassistant.helpers.entity_platform")
@@ -37,102 +42,12 @@ def install_ha_stubs() -> None:
     ha_water_heater = types.ModuleType("homeassistant.components.water_heater")
     ha_flow = types.ModuleType("homeassistant.data_entry_flow")
 
-    # ------------------------------------------------------------------
-    # Core
-    # ------------------------------------------------------------------
+    _UNSET = object()
 
-    class ConfigEntry:
-        def __init__(
-            self,
-            entry_id: str = "entry1",
-            data: dict | None = None,
-            title: str = "Aigostar",
-        ) -> None:
-            self.entry_id = entry_id
-            self.data = data or {}
-            self.title = title
-            self._unloads = []
-
-        def async_on_unload(self, func):
-            self._unloads.append(func)
-            return func
-
-    class ConfigFlow:
-        """Records what a flow step returns, as plain dicts."""
-
-        def __init_subclass__(cls, domain: str | None = None, **kwargs) -> None:
-            super().__init_subclass__(**kwargs)
-            cls.domain = domain
-
-        def async_show_form(
-            self, *, step_id, data_schema=None, errors=None, description_placeholders=None
-        ):
-            return {
-                "type": "form",
-                "step_id": step_id,
-                "errors": errors or {},
-                "description_placeholders": description_placeholders,
-            }
-
-        def async_create_entry(self, *, title, data):
-            return {"type": "create_entry", "title": title, "data": data}
-
-        async def async_set_unique_id(self, unique_id):
-            self.unique_id = unique_id
-
-        def _abort_if_unique_id_configured(self) -> None:
-            pass
-
-    class ServiceRegistry:
-        def __init__(self) -> None:
-            self._services: dict[tuple[str, str], object] = {}
-
-        def has_service(self, domain: str, service: str) -> bool:
-            return (domain, service) in self._services
-
-        def async_register(self, domain: str, service: str, handler) -> None:
-            self._services[(domain, service)] = handler
-
-        def async_remove(self, domain: str, service: str) -> None:
-            self._services.pop((domain, service), None)
-
-        async def async_call(self, domain: str, service: str) -> None:
-            handler = self._services[(domain, service)]
-            await handler(ServiceCall())
-
-    class ConfigEntriesManager:
-        def __init__(self) -> None:
-            self.forwarded_platforms: list[str] = []
-            self.entry_updates = 0
-
-        def async_update_entry(self, entry, *, data=None) -> bool:
-            """Like Home Assistant: the new data replaces the old, read-only."""
-            if data is None or dict(data) == dict(entry.data):
-                return False
-            entry.data = MappingProxyType(dict(data))
-            self.entry_updates += 1
-            return True
-
-        async def async_forward_entry_setups(self, entry, platforms) -> None:
-            self.forwarded_platforms = list(platforms)
-
-        async def async_unload_platforms(self, entry, platforms) -> bool:
-            return True
-
-    class HomeAssistant:
-        def __init__(self) -> None:
-            self.data = {}
-            self.services = ServiceRegistry()
-            self.config_entries = ConfigEntriesManager()
-
-        async def async_add_executor_job(self, func, *args):
-            return func(*args)
-
-    def callback(func):
-        return func
-
-    class ServiceCall:
-        pass
+    class AbortFlow(Exception):
+        def __init__(self, reason: str) -> None:
+            self.reason = reason
+            super().__init__(f"Flow aborted: {reason}")
 
     class ConfigEntryNotReady(Exception):
         pass
@@ -145,6 +60,230 @@ def install_ha_stubs() -> None:
 
     class ServiceValidationError(HomeAssistantError):
         pass
+
+    # ------------------------------------------------------------------
+    # Core & Config Entries
+    # ------------------------------------------------------------------
+
+    class ConfigEntry:
+        def __class_getitem__(cls, item):
+            return cls
+
+        def __init__(
+            self,
+            entry_id: str = "entry1",
+            data: dict | None = None,
+            title: str = "Aigostar",
+            *,
+            domain: str = "aigostar",
+            version: int = 6,
+            unique_id: str | None = None,
+        ) -> None:
+            self.entry_id = entry_id
+            self.domain = domain
+            self.version = version
+            self.unique_id = unique_id
+            self.data = MappingProxyType(dict(data or {}))
+            self.title = title
+            self.runtime_data: Any = None
+            self.reauth_started = 0
+            self._unloads: list[Any] = []
+
+        def async_on_unload(self, func):
+            self._unloads.append(func)
+            return func
+
+        def async_start_reauth(self, hass) -> None:
+            self.reauth_started += 1
+
+        async def async_run_unloads(self) -> None:
+            import inspect
+
+            while self._unloads:
+                cb = self._unloads.pop()
+                res = cb()
+                if inspect.isawaitable(res):
+                    await res
+
+    class ConfigFlow:
+        """Records what a flow step returns, mirroring HA ConfigFlow helpers."""
+
+        domain: str | None = None
+
+        def __init_subclass__(cls, domain: str | None = None, **kwargs) -> None:
+            super().__init_subclass__(**kwargs)
+            if domain is not None:
+                cls.domain = domain
+
+        def _ensure_context(self) -> dict[str, Any]:
+            if not hasattr(self, "context") or self.context is None:
+                self.context = {}
+            return self.context
+
+        def _async_current_entries(self) -> list[ConfigEntry]:
+            if not hasattr(self, "hass") or self.hass is None:
+                return []
+            return self.hass.config_entries.async_entries(self.domain)
+
+        def _get_reauth_entry(self) -> ConfigEntry:
+            ctx = self._ensure_context()
+            if "entry" in ctx:
+                return ctx["entry"]
+            entry = self.hass.config_entries.async_get_entry(ctx["entry_id"])
+            assert entry is not None, f"Unknown reauth entry {ctx['entry_id']}"
+            return entry
+
+        def async_show_form(
+            self, *, step_id, data_schema=None, errors=None, description_placeholders=None
+        ):
+            return {
+                "type": "form",
+                "step_id": step_id,
+                "data_schema": data_schema,
+                "errors": errors or {},
+                "description_placeholders": description_placeholders,
+            }
+
+        def async_create_entry(self, *, title, data):
+            return {"type": "create_entry", "title": title, "data": data}
+
+        def async_abort(self, *, reason: str):
+            return {"type": "abort", "reason": reason}
+
+        async def async_set_unique_id(self, unique_id: str | None = None, *, raise_on_progress: bool = True):
+            self.unique_id = unique_id
+
+        def _abort_if_unique_id_configured(self) -> None:
+            if not getattr(self, "unique_id", None):
+                return
+            for entry in self._async_current_entries():
+                if entry.unique_id == self.unique_id:
+                    raise AbortFlow("already_configured")
+
+        def async_update_reload_and_abort(
+            self,
+            entry: ConfigEntry,
+            *,
+            unique_id: Any = _UNSET,
+            title: Any = _UNSET,
+            data: MappingProxyType | dict | None = None,
+            data_updates: dict | None = None,
+            reason: str = "reauth_successful",
+        ):
+            new_data = dict(data) if data is not None else dict(entry.data)
+            if data_updates is not None:
+                new_data.update(data_updates)
+            kwargs: dict[str, Any] = {"data": new_data}
+            if unique_id is not _UNSET:
+                kwargs["unique_id"] = unique_id
+            if title is not _UNSET:
+                kwargs["title"] = title
+            self.hass.config_entries.async_update_entry(entry, **kwargs)
+            self.hass.config_entries.reloads.append(entry.entry_id)
+            return {"type": "abort", "reason": reason}
+
+
+    class ServiceCall:
+        def __init__(self, data: dict[str, Any] | None = None) -> None:
+            self.data = data or {}
+
+    class ServiceRegistry:
+        def __init__(self) -> None:
+            self._services: dict[tuple[str, str], tuple[Any, Any]] = {}
+
+        def has_service(self, domain: str, service: str) -> bool:
+            return (domain, service) in self._services
+
+        def async_register(self, domain: str, service: str, handler, schema=None) -> None:
+            self._services[(domain, service)] = (handler, schema)
+
+        def async_remove(self, domain: str, service: str) -> None:
+            self._services.pop((domain, service), None)
+
+        async def async_call(
+            self, domain: str, service: str, service_data: dict[str, Any] | None = None
+        ) -> None:
+            handler, schema = self._services[(domain, service)]
+            payload = dict(service_data or {})
+            if callable(schema):
+                payload = schema(payload)
+            await handler(ServiceCall(payload))
+
+    class ConfigEntriesManager:
+        def __init__(self) -> None:
+            self.forwarded_platforms: list[str] = []
+            self.entry_updates = 0
+            self.reloads: list[str] = []
+            self._entries: dict[str, ConfigEntry] = {}
+
+        def async_add(self, entry: ConfigEntry) -> None:
+            self._entries[entry.entry_id] = entry
+
+        def async_remove_entry(self, entry_id: str) -> None:
+            self._entries.pop(entry_id, None)
+
+        def async_get_entry(self, entry_id: str) -> ConfigEntry | None:
+            if not self._entries:
+                # If test never registered entries explicitly, return None only when removed
+                return None
+            return self._entries.get(entry_id)
+
+        def async_entries(self, domain: str | None = None) -> list[ConfigEntry]:
+            if domain is None:
+                return list(self._entries.values())
+            return [e for e in self._entries.values() if e.domain == domain]
+
+        def async_update_entry(
+            self,
+            entry: ConfigEntry,
+            *,
+            data: dict | None = None,
+            unique_id: Any = _UNSET,
+            title: Any = _UNSET,
+            version: int | None = None,
+        ) -> bool:
+            self._entries.setdefault(entry.entry_id, entry)
+            changed = False
+            if data is not None and dict(data) != dict(entry.data):
+                entry.data = MappingProxyType(dict(data))
+                changed = True
+            if unique_id is not _UNSET and unique_id != entry.unique_id:
+                entry.unique_id = unique_id
+                changed = True
+            if title is not _UNSET and title != entry.title:
+                entry.title = title
+                changed = True
+            if version is not None and version != entry.version:
+                entry.version = version
+                changed = True
+            if changed:
+                self.entry_updates += 1
+            return changed
+
+        async def async_forward_entry_setups(self, entry: ConfigEntry, platforms) -> None:
+            self._entries.setdefault(entry.entry_id, entry)
+            self.forwarded_platforms = list(platforms)
+
+        async def async_unload_platforms(self, entry: ConfigEntry, platforms) -> bool:
+            await entry.async_run_unloads()
+            return True
+
+    class HomeAssistant:
+        def __init__(self) -> None:
+            self.data: dict[str, Any] = {}
+            self.services = ServiceRegistry()
+            self.config_entries = ConfigEntriesManager()
+
+        async def async_add_executor_job(self, func, *args):
+            return func(*args)
+
+    def callback(func):
+        return func
+
+    def async_create_clientsession(hass, *, cookie_jar=None, **kwargs):
+        import aiohttp
+
+        return aiohttp.ClientSession(cookie_jar=cookie_jar)
 
     class UnitOfTemperature:
         CELSIUS = "°C"
@@ -191,12 +330,77 @@ def install_ha_stubs() -> None:
             hass.entity_registry = EntityRegistry()
         return hass.entity_registry
 
+    @dataclass
+    class DeviceEntry:
+        id: str
+        identifiers: set[tuple[str, str]] = field(default_factory=set)
+        name: str | None = None
+        manufacturer: str | None = None
+        model: str | None = None
+        sw_version: str | None = None
+
+    class DeviceRegistry:
+        def __init__(self) -> None:
+            self.devices: dict[str, DeviceEntry] = {}
+            self._seq = 0
+
+        def async_get_or_create(
+            self,
+            *,
+            identifiers: set[tuple[str, str]],
+            name: str | None = None,
+            manufacturer: str | None = None,
+            model: str | None = None,
+            sw_version: str | None = None,
+            **kwargs,
+        ) -> DeviceEntry:
+            existing = self.async_get_device(identifiers=identifiers)
+            if existing is not None:
+                return existing
+            self._seq += 1
+            dev = DeviceEntry(
+                id=f"dev_{self._seq}",
+                identifiers=set(identifiers),
+                name=name,
+                manufacturer=manufacturer,
+                model=model,
+                sw_version=sw_version,
+            )
+            self.devices[dev.id] = dev
+            return dev
+
+        def async_get_device(
+            self, identifiers: set[tuple[str, str]] | None = None
+        ) -> DeviceEntry | None:
+            if not identifiers:
+                return None
+            for dev in self.devices.values():
+                if dev.identifiers & identifiers:
+                    return dev
+            return None
+
+        def async_update_device(self, device_id: str, **updates) -> DeviceEntry | None:
+            dev = self.devices.get(device_id)
+            if dev is None:
+                return None
+            for key, value in updates.items():
+                setattr(dev, key, value)
+            return dev
+
+        def async_remove_device(self, device_id: str) -> None:
+            self.devices.pop(device_id, None)
+
+    def async_get_device_registry(hass):
+        if not hasattr(hass, "device_registry"):
+            hass.device_registry = DeviceRegistry()
+        return hass.device_registry
+
     class DeviceInfo(dict):
         def __init__(self, **kwargs):
             super().__init__(**kwargs)
 
     # ------------------------------------------------------------------
-    # Coordinator
+    # Coordinator (mirrors real Home Assistant Core semantics)
     # ------------------------------------------------------------------
 
     class UpdateFailed(Exception):
@@ -220,8 +424,11 @@ def install_ha_stubs() -> None:
             self.name = name
             self.update_interval = update_interval
             self.config_entry = config_entry
+            if config_entry is not None:
+                hass.config_entries.async_add(config_entry)
             self.data = None
             self.last_update_success = True
+            self.last_exception: Exception | None = None
             self._listeners = []
 
         def async_add_listener(self, update_callback):
@@ -233,18 +440,45 @@ def install_ha_stubs() -> None:
 
             return _remove
 
+        def async_update_listeners(self) -> None:
+            for listener in list(self._listeners):
+                listener()
+
         async def async_config_entry_first_refresh(self):
-            await self.async_refresh()
+            try:
+                self.data = await self._async_update_data()
+                self.last_update_success = True
+                self.last_exception = None
+            except ConfigEntryAuthFailed as exc:
+                self.last_update_success = False
+                self.last_exception = exc
+                raise
+            except UpdateFailed as exc:
+                self.last_update_success = False
+                self.last_exception = exc
+                raise ConfigEntryNotReady(str(exc)) from exc
+            self.async_update_listeners()
 
         async def async_refresh(self):
             try:
                 self.data = await self._async_update_data()
                 self.last_update_success = True
-            except UpdateFailed:
+                self.last_exception = None
+            except ConfigEntryAuthFailed as exc:
                 self.last_update_success = False
-                raise
-            for listener in list(self._listeners):
-                listener()
+                self.last_exception = exc
+                if self.config_entry is not None:
+                    self.config_entry.async_start_reauth(self.hass)
+            except UpdateFailed as exc:
+                self.last_update_success = False
+                self.last_exception = exc
+            self.async_update_listeners()
+
+        async def async_request_refresh(self):
+            await self.async_refresh()
+
+        async def async_shutdown(self):
+            self._listeners.clear()
 
     class CoordinatorEntity:
         def __class_getitem__(cls, item):
@@ -318,6 +552,7 @@ def install_ha_stubs() -> None:
 
         _attr_native_current_temperature = None
         _attr_native_target_temperature = None
+        _attr_native_temperature_unit = None
 
         @property
         def native_current_temperature(self):
@@ -326,6 +561,22 @@ def install_ha_stubs() -> None:
         @property
         def native_target_temperature(self):
             return self._attr_native_target_temperature
+
+        @property
+        def native_temperature_unit(self):
+            return self._attr_native_temperature_unit
+
+        @property
+        def current_temperature(self):
+            return self._attr_native_current_temperature
+
+        @property
+        def target_temperature(self):
+            return self._attr_native_target_temperature
+
+        @property
+        def temperature_unit(self):
+            return self._attr_native_temperature_unit
 
     def ordered_list_item_to_percentage(ordered_list, item):
         return ((ordered_list.index(item) + 1) * 100) // len(ordered_list)
@@ -352,7 +603,12 @@ def install_ha_stubs() -> None:
     ha_exceptions.ConfigEntryAuthFailed = ConfigEntryAuthFailed
     ha_exceptions.HomeAssistantError = HomeAssistantError
     ha_exceptions.ServiceValidationError = ServiceValidationError
+    ha_aiohttp.async_create_clientsession = async_create_clientsession
+    ha_cv.config_entry_only_config_schema = lambda domain: (lambda cfg: cfg)
+    ha_typing.ConfigType = dict
     ha_dev_reg.DeviceInfo = DeviceInfo
+    ha_dev_reg.DeviceRegistry = DeviceRegistry
+    ha_dev_reg.async_get = async_get_device_registry
     ha_ent_reg.async_get = async_get_entity_registry
     ha_ent_plat.AddEntitiesCallback = object
     ha_coord.DataUpdateCoordinator = DataUpdateCoordinator
@@ -378,7 +634,12 @@ def install_ha_stubs() -> None:
     ha_water_heater.WaterHeaterEntity = WaterHeaterEntity
     ha_water_heater.WaterHeaterEntityFeature = WaterHeaterEntityFeature
     ha_flow.FlowResult = dict
+    ha_flow.AbortFlow = AbortFlow
 
+    ha_helpers.aiohttp_client = ha_aiohttp
+    ha_helpers.config_validation = ha_cv
+    ha_helpers.typing = ha_typing
+    ha_helpers.device_registry = ha_dev_reg
     ha_helpers.entity_registry = ha_ent_reg
     ha_util.percentage = ha_percentage
 
@@ -389,6 +650,9 @@ def install_ha_stubs() -> None:
         "homeassistant.core": ha_core,
         "homeassistant.exceptions": ha_exceptions,
         "homeassistant.helpers": ha_helpers,
+        "homeassistant.helpers.aiohttp_client": ha_aiohttp,
+        "homeassistant.helpers.config_validation": ha_cv,
+        "homeassistant.helpers.typing": ha_typing,
         "homeassistant.helpers.device_registry": ha_dev_reg,
         "homeassistant.helpers.entity_registry": ha_ent_reg,
         "homeassistant.helpers.entity_platform": ha_ent_plat,
@@ -411,7 +675,7 @@ def install_ha_stubs() -> None:
         import voluptuous  # noqa: F401
     except ImportError:
         vol = types.ModuleType("voluptuous")
-        vol.Schema = lambda schema, *args, **kwargs: schema
+        vol.Schema = lambda schema, *args, **kwargs: (lambda value: value)
         vol.Required = lambda key, *args, **kwargs: key
         vol.Optional = lambda key, *args, **kwargs: key
         sys.modules["voluptuous"] = vol

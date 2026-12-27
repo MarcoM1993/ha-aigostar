@@ -15,16 +15,26 @@
         "data": {
           "security_code": "Código de verificación"
         }
+      },
+      "reauth_confirm": {
+        "title": "Volver a autenticar la cuenta Aigostar",
+        "description": "La sesión de {email} ha caducado. Introduce tu contraseña de AigoSmart para volver a iniciar sesión.",
+        "data": {
+          "password": "Contraseña"
+        }
       }
     },
     "error": {
-      "cannot_connect": "Error de inicio de sesión. Comprueba el email y la contraseña.",
+      "cannot_connect": "No se pudo conectar a la nube de Aigostar. Inténtalo de nuevo más tarde.",
+      "invalid_auth": "Email o contraseña no válidos.",
       "code_not_sent": "No se ha podido enviar el código de verificación. El motivo aparece en el log de Home Assistant.",
       "invalid_code": "Código de verificación no válido. Inténtalo de nuevo.",
       "unknown": "Error inesperado. Consulta los logs de Home Assistant."
     },
     "abort": {
-      "already_configured": "La cuenta Aigostar ya está configurada."
+      "already_configured": "La cuenta Aigostar ya está configurada.",
+      "reauth_successful": "La reautenticación se ha completado correctamente.",
+      "reauth_account_mismatch": "La cuenta autenticada no coincide con la cuenta configurada."
     }
   },
   "entity": {
@@ -135,7 +145,13 @@
   "services": {
     "sync_devices": {
       "name": "Sincronizar dispositivos",
-      "description": "Volver a descubrir todos los dispositivos de tu cuenta Aigostar y añadir los nuevos."
+      "description": "Volver a descubrir todos los dispositivos de tu cuenta Aigostar y añadir los nuevos.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Cuenta",
+          "description": "Entrada de configuración de Aigostar opcional para actualizar (omitir para actualizar todas las cuentas configuradas)."
+        }
+      }
     }
   }
 }

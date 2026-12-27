@@ -15,16 +15,26 @@
         "data": {
           "security_code": "Codice di verifica"
         }
+      },
+      "reauth_confirm": {
+        "title": "Riautentica account Aigostar",
+        "description": "La sessione per {email} è scaduta. Inserisci la password AigoSmart per accedere nuovamente.",
+        "data": {
+          "password": "Password"
+        }
       }
     },
     "error": {
-      "cannot_connect": "Login fallito. Controlla email e password.",
-      "code_not_sent":  "Impossibile inviare il codice di verifica. Il motivo è nel log di Home Assistant.",
-      "invalid_code":   "Codice di verifica non valido. Riprova.",
-      "unknown":        "Errore imprevisto. Controlla i log di Home Assistant."
+      "cannot_connect": "Impossibile connettersi al cloud Aigostar. Riprova più tardi.",
+      "invalid_auth": "Email o password non validi.",
+      "code_not_sent": "Impossibile inviare il codice di verifica. Il motivo è nel log di Home Assistant.",
+      "invalid_code": "Codice di verifica non valido. Riprova.",
+      "unknown": "Errore imprevisto. Controlla i log di Home Assistant."
     },
     "abort": {
-      "already_configured": "L'account Aigostar è già configurato."
+      "already_configured": "L'account Aigostar è già configurato.",
+      "reauth_successful": "Riautenticazione completata con successo.",
+      "reauth_account_mismatch": "L'account autenticato non corrisponde all'account configurato."
     }
   },
   "entity": {
@@ -135,7 +145,13 @@
   "services": {
     "sync_devices": {
       "name": "Sincronizza dispositivi",
-      "description": "Riscopri tutti i dispositivi dal tuo account Aigostar e aggiungi quelli nuovi."
+      "description": "Riscopri tutti i dispositivi dal tuo account Aigostar e aggiungi quelli nuovi.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Voce di configurazione Aigostar opzionale da aggiornare (ometti per aggiornare tutti gli account configurati)."
+        }
+      }
     }
   }
 }

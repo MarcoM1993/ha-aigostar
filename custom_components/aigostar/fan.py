@@ -36,7 +36,7 @@ from .const import (
     PROP_FAN_POWER,
     PROP_FAN_SPEED,
 )
-from .coordinator import AigostarCoordinator, AigostarDeviceData
+from .coordinator import AigostarCoordinator, AigostarDeviceData, get_coordinator
 from .devices import to_bool, to_int
 from .entity import AigostarEntity, async_setup_device_entities
 
@@ -48,7 +48,7 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    coordinator: AigostarCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = get_coordinator(hass, entry)
 
     async_setup_device_entities(
         hass,

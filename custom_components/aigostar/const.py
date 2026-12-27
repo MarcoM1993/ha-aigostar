@@ -2,42 +2,32 @@
 
 DOMAIN = "aigostar"
 
-# Alibaba Cloud IoT EU endpoint
-ALIBABA_IOT_HOST = "eu-central-1.api-iot.aliyuncs.com"
-ALIBABA_IOT_BASE = f"https://{ALIBABA_IOT_HOST}"
-ENDPOINT_GET     = "/thing/properties/get"
-ENDPOINT_SET     = "/thing/properties/set"
-
 # API credentials extracted from the AigoSmart Android APK (public, not user secrets)
 APP_KEY    = "28770785"
 APP_SECRET = "41fd4a1eb18fa7ace5e2abbbe3867f93"
 
-# Config entry keys
+# Config entry keys. Passwords are used only during login/reauth flows and are
+# never persisted in ConfigEntry.data (v6+ uses refreshToken + UI reauth).
 CONF_EMAIL       = "email"
 CONF_PASSWORD    = "password"
-# The cloud session, kept so that a restart reuses it instead of a full login
-# (which can ask for an email verification code). Written back on every renewal.
+CONF_DEVICE_ID   = "device_id"
 CONF_SESSION     = "session"
 
-# Set by full_login_sync, not a cloud field: the session's gateway is the
-# eu-central-1 fallback because region discovery failed. Setup does not reuse
-# such a session, so the next start logs in again and retries the discovery;
-# only the setup right after the config flow reuses it (SESSION_FROM_CONFIG_FLOW).
+# Legacy single-account unique_id used before v6 multi-account migration
+LEGACY_UNIQUE_ID = "aigostar_account"
+
+# Set by AigostarCloud.login, not a cloud field: the session's gateway is the
+# eu-central-1 fallback because region discovery failed.
 SESSION_REGION_FALLBACK = "regionFallback"
 
-# Set by the config flow on the session it stores, not a cloud field: the setup
-# that follows the flow reuses that session even when it is marked
-# SESSION_REGION_FALLBACK, instead of a second login that could ask for a
-# verification code. Not in STORED_SESSION_KEYS: stored_session() takes it off
-# and the coordinator stores the session again without it, so only that first
-# setup sees it.
+# Transient marker set by the config flow on a newly created session and
+# cleared once the first coordinator refresh succeeds.
 SESSION_FROM_CONFIG_FLOW = "fromConfigFlow"
 
-# Session fields kept in the config entry, named as the cloud names them. A
-# field the integration needs again after a restart is added here.
-# apiBaseUrl is the IoT gateway the session was created on (full_login_sync):
-# the session exists only there (error 26101). A session stored without it was
-# created on eu-central-1, the API client's default gateway.
+# Session fields kept in the config entry, named as the cloud names them.
+# apiBaseUrl is the IoT gateway the session was created on: the session exists
+# only there (error 26101). A session stored without it was created on
+# eu-central-1, the API client's default gateway.
 STORED_SESSION_KEYS = (
     "iotToken", "refreshToken", "identityId", "iotTokenExpire", "apiBaseUrl",
     SESSION_REGION_FALLBACK,
@@ -56,25 +46,19 @@ PROP_LIGHT_TYPE = "LightType"         # enum  0=C 1=CW 2=RGB 3=RGBC 4=RGBCW (wha
 # The same roles in lower camelCase, used by Bluetooth Mesh lights behind the
 # Smart Mesh Gw (netType NET_BT, e.g. the "Downlight RGB CCT" a1uh0UxUu3Z) and
 # by some Wi-Fi bulbs (the "A60 RGB CCT" a1tgw5jbxTS). Same ranges as above.
-# The downlight's TSL keeps HSVColor and LightMode for colour; its lower-case
-# "mode" is a scene selector (spring, rainbow, strobe...), never written.
 PROP_SWITCH_LC     = "powerstate"        # bool  0=off 1=on
 PROP_BRIGHTNESS_LC = "brightness"        # int   1-100 (the downlight declares step 25)
 PROP_COLOR_TEMP_LC = "colorTemperature"  # int   0-100
 NET_TYPE_BT        = "NET_BT"            # netType of a Bluetooth Mesh device
 
-# Products that can do colour whatever they have reported so far. The mesh
-# "Downlight RGB CCT" (a1uh0UxUu3Z) has HSVColor and LightMode but no LightType
-# in its TSL (read on real hardware, Toshiuk's fork), so one only ever used in
-# white mode would never prove colour from its shadow.
+# Products that can do colour whatever they have reported so far.
 COLOR_PRODUCT_KEYS = frozenset({"a1uh0UxUu3Z"})
 
 # LightMode values
 LIGHT_MODE_WHITE = 0
 LIGHT_MODE_COLOR = 1
 
-# LightType values, as named in the TSL. The "Filament lamp" (a1gRg58FW1e,
-# white/CCT, no HSVColor in its TSL) reports CW.
+# LightType values, as named in the TSL.
 LIGHT_TYPE_C     = 0
 LIGHT_TYPE_CW    = 1
 LIGHT_TYPE_RGB   = 2
@@ -111,8 +95,7 @@ FAN_SPEEDS = [1, 2, 3]
 FAN_PRESET_MODES = {0: "normal", 1: "natural", 2: "sleep"}
 FAN_TIMER_MAX_HOURS = 24
 
-# TSL properties for Aigostar air fryers (productKey a1MqVKrp9JA, categoryKey
-# "Airfryer"), as reported in issue #25. Not tested on hardware here.
+# TSL properties for Aigostar air fryers (productKey a1MqVKrp9JA, categoryKey "Airfryer")
 PROP_FRYER_POWER      = "K"  # enum  0=standby 1=setting 2=running
 PROP_FRYER_PROGRAM    = "M"  # enum  1-11, see FRYER_PROGRAMS
 PROP_FRYER_TEMP       = "W"  # int   80-200 °C, step 10
@@ -122,8 +105,6 @@ PROP_FRYER_DELAY      = "Y"  # int   0-960 min delay start
 PROP_FRYER_ERROR      = "E"  # enum  0=ok 225=NTC open 226=NTC short (read-only)
 PROP_FRYER_FLIP_ALERT = "Z"  # bool  flip the food now (read-only)
 PROP_FRYER_LID        = "G"  # bool  lid open alert
-# K values: the cooking switch sends RUNNING to start and STANDBY to stop, and
-# shows on only while the fryer reports RUNNING (SETTING shows as off)
 FRYER_POWER_STANDBY = 0
 FRYER_POWER_SETTING = 1
 FRYER_POWER_RUNNING = 2
@@ -132,7 +113,7 @@ FRYER_STATES = {
     FRYER_POWER_SETTING: "setting",
     FRYER_POWER_RUNNING: "running",
 }
-FRYER_STATE_OTHER = "other"  # any other power state, shown with the raw code
+FRYER_STATE_OTHER = "other"
 FRYER_PROGRAMS = {
     1: "default",
     2: "cake",
@@ -147,7 +128,7 @@ FRYER_PROGRAMS = {
     11: "diy",
 }
 FRYER_ERRORS = {0: "ok", 225: "ntc_open", 226: "ntc_short"}
-FRYER_ERROR_OTHER = "other"  # any other error code, shown with the raw code
+FRYER_ERROR_OTHER = "other"
 FRYER_MIN_TEMP = 80
 FRYER_MAX_TEMP = 200
 FRYER_TEMP_STEP = 10
@@ -155,7 +136,6 @@ FRYER_MIN_TIME = 1
 FRYER_MAX_TIME = 60
 FRYER_MAX_FLIP_TIMER = 30
 FRYER_MAX_DELAY = 960
-# unique_id suffix of the cooking switch, the air fryer's main entity
 FRYER_COOKING_SUFFIX = "cooking"
 
 # Device types, decided per device by devices.resolve_device_type()
@@ -163,11 +143,8 @@ DEVICE_TYPE_LIGHT     = "light"
 DEVICE_TYPE_KETTLE    = "kettle"
 DEVICE_TYPE_FAN       = "fan"
 DEVICE_TYPE_AIR_FRYER = "air_fryer"
-DEVICE_TYPE_GATEWAY   = "gateway"  # no platform serves it: a gateway gets no entities
+DEVICE_TYPE_GATEWAY   = "gateway"
 
-# /uc/listBindingByAccount metadata that marks a gateway. Only nodeType
-# "DEVICE" and isEdgeGateway false have been seen; "GATEWAY" is Alibaba's
-# name for the gateway node type, not yet seen on a real account.
 NODE_TYPE_GATEWAY = "GATEWAY"
 
 # Fallback hints used only while a device has not reported its properties yet
@@ -188,7 +165,6 @@ SCAN_INTERVAL_SECONDS = 30
 
 # Grace period after a successful set command before trusting cloud shadow reads
 COMMAND_SHADOW_GRACE_SECONDS = 4.0
-# Fans take longer: the cloud was measured serving the old value for several seconds
 FAN_COMMAND_GRACE_SECONDS = 12.0
 
 # Alibaba Cloud IoT device status & error codes
