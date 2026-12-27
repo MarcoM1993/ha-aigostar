@@ -7,13 +7,11 @@ import time
 from typing import Any
 import uuid
 
-import aiohttp
 import voluptuous as vol
 
 from homeassistant import config_entries
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.data_entry_flow import FlowResult
-from homeassistant.helpers.aiohttp_client import async_create_clientsession
 
 from .alibaba_api import (
     LEGACY_DEVICE_ID,
@@ -30,7 +28,11 @@ from .const import (
     CONF_SESSION,
     DOMAIN,
 )
-from .coordinator import account_unique_id, session_to_store
+from .coordinator import (
+    account_unique_id,
+    async_get_aigostar_clientsession,
+    session_to_store,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -78,11 +80,7 @@ class AigostarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._reauth_entry: ConfigEntry | None = None
 
     def _new_cloud_client(self) -> AigostarCloud:
-        http_session = async_create_clientsession(
-            self.hass,
-            auto_cleanup=False,
-            cookie_jar=aiohttp.DummyCookieJar(),
-        )
+        http_session = async_get_aigostar_clientsession(self.hass)
         return AigostarCloud(http_session, device_id=self._device_id or LEGACY_DEVICE_ID)
 
     def _email_already_configured(self, normalized_email: str) -> bool:
@@ -171,8 +169,6 @@ class AigostarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         except Exception as exc:
             _LOGGER.exception("Unexpected Aigostar login error: %s", exc)
             errors["base"] = "unknown"
-        finally:
-            await cloud.async_close()
 
         return self.async_show_form(
             step_id=step_id,
@@ -200,8 +196,6 @@ class AigostarConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             except Exception as exc:
                 _LOGGER.exception("Unexpected Aigostar verification error: %s", exc)
                 errors["base"] = "unknown"
-            finally:
-                await cloud.async_close()
 
         return self.async_show_form(
             step_id="verify",

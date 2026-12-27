@@ -10,10 +10,13 @@ import math
 import time
 from typing import Any, TypeVar
 
+import aiohttp
+
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .alibaba_api import (
@@ -51,10 +54,24 @@ _LOGGER = logging.getLogger(__name__)
 T = TypeVar("T")
 
 AUTH_ERROR_CODES = {IOT_ERR_UNAUTHORIZED, IOT_ERR_REQUEST_REQUIRED}
+DATA_HTTP_SESSION = f"{DOMAIN}_http_session"
 MAX_CONCURRENT_PROPERTY_POLLS = 8
 TOKEN_REFRESH_MARGIN_SECONDS = 1800
 TOKEN_REFRESH_FAILURE_COOLDOWN_SECONDS = 180.0
 DEFAULT_TOKEN_EXPIRE_SECONDS = 7200
+
+
+def async_get_aigostar_clientsession(hass: HomeAssistant) -> aiohttp.ClientSession:
+    """Return a shared cookie-less aiohttp ClientSession owned and closed by Home Assistant."""
+    hass.data.setdefault(DOMAIN, {})
+    session: aiohttp.ClientSession | None = hass.data.get(DATA_HTTP_SESSION)
+    if session is None or getattr(session, "closed", False):
+        session = async_create_clientsession(
+            hass,
+            cookie_jar=aiohttp.DummyCookieJar(),
+        )
+        hass.data[DATA_HTTP_SESSION] = session
+    return session
 
 
 def account_unique_id(identity_id: Any, email: str) -> str:
