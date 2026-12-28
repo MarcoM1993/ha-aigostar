@@ -15,16 +15,26 @@
         "data": {
           "security_code": "Verifizierungscode"
         }
+      },
+      "reauth_confirm": {
+        "title": "Aigostar-Konto erneut authentifizieren",
+        "description": "Die Sitzung für {email} ist abgelaufen. Gib dein AigoSmart-Passwort ein, um dich erneut anzumelden.",
+        "data": {
+          "password": "Passwort"
+        }
       }
     },
     "error": {
-      "cannot_connect": "Anmeldung fehlgeschlagen. Prüfe E-Mail und Passwort.",
+      "cannot_connect": "Verbindung zur Aigostar-Cloud fehlgeschlagen. Bitte versuche es später erneut.",
+      "invalid_auth": "Ungültige E-Mail-Adresse oder ungültiges Passwort.",
       "code_not_sent": "Der Verifizierungscode konnte nicht gesendet werden. Den Grund findest du im Home-Assistant-Log.",
       "invalid_code": "Ungültiger Verifizierungscode. Versuche es erneut.",
       "unknown": "Unerwarteter Fehler. Prüfe die Home-Assistant-Logs."
     },
     "abort": {
-      "already_configured": "Das Aigostar-Konto ist bereits konfiguriert."
+      "already_configured": "Das Aigostar-Konto ist bereits konfiguriert.",
+      "reauth_successful": "Die erneute Authentifizierung war erfolgreich.",
+      "reauth_account_mismatch": "Das angemeldete Konto stimmt nicht mit dem konfigurierten Konto überein."
     }
   },
   "entity": {
@@ -135,7 +145,13 @@
   "services": {
     "sync_devices": {
       "name": "Geräte synchronisieren",
-      "description": "Alle Geräte des Aigostar-Kontos neu erkennen und neue hinzufügen."
+      "description": "Alle Geräte des Aigostar-Kontos neu erkennen und neue hinzufügen.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Konto",
+          "description": "Optionaler Aigostar-Konfigurationseintrag zum Aktualisieren (weglassen, um alle konfigurierten Konten zu aktualisieren)."
+        }
+      }
     }
   }
 }

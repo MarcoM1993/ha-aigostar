@@ -1,89 +1,177 @@
-"""Aigostar integration for Home Assistant — automatic login & cloud coordinator."""
+"""Aigostar integration for Home Assistant — multi-account async cloud coordinator."""
 from __future__ import annotations
 
+from collections.abc import Mapping
 import logging
+from typing import Any
+
+import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, ServiceCall
-from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.typing import ConfigType
 
-from .alibaba_api import AigostarAuthError, NeedSecurityCodeError, full_login_sync
-from .const import APP_KEY, APP_SECRET, CONF_EMAIL, CONF_PASSWORD, DOMAIN
-from .coordinator import AigostarCoordinator, stored_session
+from .alibaba_api import LEGACY_DEVICE_ID, AigostarCloud
+from .const import (
+    CONF_DEVICE_ID,
+    CONF_EMAIL,
+    CONF_PASSWORD,
+    CONF_SESSION,
+    DOMAIN,
+    LEGACY_UNIQUE_ID,
+)
+from .coordinator import (
+    AigostarCoordinator,
+    account_unique_id,
+    async_get_aigostar_clientsession,
+    stored_session,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
 PLATFORMS = ["light", "fan", "number", "select", "sensor", "switch", "water_heater"]
 SERVICE_SYNC = "sync_devices"
+ATTR_CONFIG_ENTRY_ID = "config_entry_id"
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+SERVICE_SYNC_SCHEMA = vol.Schema(
+    {
+        vol.Optional(ATTR_CONFIG_ENTRY_ID): str,
+    }
+)
+
+
+def _register_sync_service(hass: HomeAssistant) -> None:
+    if hass.services.has_service(DOMAIN, SERVICE_SYNC):
+        return
+
+    async def _handle_sync_service(call: ServiceCall) -> None:
+        target_id = call.data.get(ATTR_CONFIG_ENTRY_ID) if hasattr(call, "data") and call.data else None
+        coordinators: dict[str, AigostarCoordinator] = hass.data.get(DOMAIN, {})
+        for eid, coord in list(coordinators.items()):
+            if target_id is not None and eid != target_id:
+                continue
+            _LOGGER.info("Aigostar sync_devices: requesting refresh for entry %s", eid[:8])
+            await coord.async_request_refresh()
+
+    hass.services.async_register(
+        DOMAIN, SERVICE_SYNC, _handle_sync_service, schema=SERVICE_SYNC_SCHEMA
+    )
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register domain-level actions once at integration load."""
+    hass.data.setdefault(DOMAIN, {})
+    _register_sync_service(hass)
+    return True
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Migrate older ConfigEntries to VERSION 6 (multi-account + password removal)."""
+    if entry.version > 6:
+        _LOGGER.error(
+            "Cannot downgrade Aigostar config entry %s from version %s",
+            entry.entry_id,
+            entry.version,
+        )
+        return False
+
+    if entry.version < 6:
+        _LOGGER.info(
+            "Migrating Aigostar config entry %s from version %s to 6",
+            entry.entry_id,
+            entry.version,
+        )
+        new_data: dict[str, Any] = dict(entry.data)
+        # Drop stored plaintext password: v6+ uses refreshToken + UI reauth
+        new_data.pop(CONF_PASSWORD, None)
+
+        email = str(new_data.get(CONF_EMAIL) or "").strip()
+        if email:
+            new_data[CONF_EMAIL] = email
+        # Preserve legacy cuid so existing installations keep their UC device trust
+        new_data.setdefault(CONF_DEVICE_ID, LEGACY_DEVICE_ID)
+
+        session = new_data.get(CONF_SESSION)
+        identity_id = session.get("identityId") if isinstance(session, Mapping) else None
+        new_unique_id = entry.unique_id
+        if new_unique_id in (None, "", LEGACY_UNIQUE_ID):
+            candidate = account_unique_id(identity_id, email)
+            if candidate:
+                new_unique_id = candidate
+
+        update_kwargs: dict[str, Any] = {"data": new_data, "version": 6}
+        if new_unique_id != entry.unique_id:
+            update_kwargs["unique_id"] = new_unique_id
+        hass.config_entries.async_update_entry(entry, **update_kwargs)
+
+    return True
+
+
+def _create_cloud_client(hass: HomeAssistant, device_id: str) -> AigostarCloud:
+    http_session = async_get_aigostar_clientsession(hass)
+    return AigostarCloud(http_session, device_id=device_id)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    data = dict(entry.data)
-    email = data[CONF_EMAIL]
-    password = data[CONF_PASSWORD]
+    """Set up one Aigostar account from a ConfigEntry."""
+    hass.data.setdefault(DOMAIN, {})
+    _register_sync_service(hass)
 
-    # Reuse the session of the last run: a full login at every start can make
-    # the cloud ask for an email verification code. If the cloud refuses the
-    # stored token, the coordinator renews it (refresh token, then full login).
-    session = stored_session(data)
-    if session is not None:
-        _LOGGER.debug("Aigostar: reusing the stored session")
-    else:
-        try:
-            session = await hass.async_add_executor_job(
-                full_login_sync,
-                email,
-                password,
-                APP_KEY,
-                APP_SECRET,
-            )
-        except (NeedSecurityCodeError, AigostarAuthError) as exc:
-            raise ConfigEntryAuthFailed(
-                f"Aigostar authentication failed for {email}: {exc}"
-            ) from exc
-        except Exception as exc:
-            raise ConfigEntryNotReady(
-                f"Failed to connect to Aigostar cloud: {exc}"
-            ) from exc
+    session = stored_session(entry.data)
+    if session is None:
+        raise ConfigEntryAuthFailed(
+            "No valid Aigostar session stored; please re-authenticate"
+        )
 
+    device_id = str(entry.data.get(CONF_DEVICE_ID) or LEGACY_DEVICE_ID)
+    cloud = _create_cloud_client(hass, device_id)
     coordinator = AigostarCoordinator(
         hass,
         entry,
-        email=email,
-        password=password,
-        app_key=APP_KEY,
-        app_secret=APP_SECRET,
+        cloud=cloud,
         session=session,
     )
-    await coordinator.async_config_entry_first_refresh()
+
+    try:
+        await coordinator.async_config_entry_first_refresh()
+    except Exception:
+        await coordinator.async_shutdown()
+        raise
 
     devices = coordinator.data or {}
     online_count = sum(1 for d in devices.values() if d.online)
     _LOGGER.info(
-        "Aigostar: session OK, %d devices discovered (%d online)",
+        "Aigostar [%s]: session OK, %d devices discovered (%d online)",
+        entry.entry_id[:8],
         len(devices),
         online_count,
     )
 
-    hass.data.setdefault(DOMAIN, {})
+    entry.runtime_data = coordinator
     hass.data[DOMAIN][entry.entry_id] = coordinator
 
-    async def _handle_sync_service(call: ServiceCall) -> None:
-        for eid, coord in list(hass.data.get(DOMAIN, {}).items()):
-            _LOGGER.info("Aigostar sync_devices: refreshing devices for entry %s", eid)
-            await coord.async_refresh()
+    try:
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    except Exception:
+        hass.data[DOMAIN].pop(entry.entry_id, None)
+        entry.runtime_data = None
+        await coordinator.async_shutdown()
+        raise
 
-    if not hass.services.has_service(DOMAIN, SERVICE_SYNC):
-        hass.services.async_register(DOMAIN, SERVICE_SYNC, _handle_sync_service)
-
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Unload an Aigostar ConfigEntry and shut down its coordinator."""
     unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if unload_ok:
-        hass.data[DOMAIN].pop(entry.entry_id, None)
-        if not hass.data.get(DOMAIN):
-            hass.services.async_remove(DOMAIN, SERVICE_SYNC)
+        coordinator: AigostarCoordinator | None = hass.data.get(DOMAIN, {}).pop(
+            entry.entry_id, None
+        ) or getattr(entry, "runtime_data", None)
+        entry.runtime_data = None
+        if coordinator is not None:
+            await coordinator.async_shutdown()
     return unload_ok

@@ -2,29 +2,39 @@
   "config": {
     "step": {
       "user": {
-        "title": "Add Aigostar devices",
-        "description": "Enter your AigoSmart account credentials.\n\nAll connected devices will be discovered automatically.",
+        "title": "Add Aigostar Devices",
+        "description": "Enter your AigoSmart account credentials.\n\nAll devices linked to your account will be discovered automatically.\nToken refresh is handled automatically.",
         "data": {
-          "email": "Email (AigoSmart account)",
+          "email":    "Email (AigoSmart account)",
           "password": "Password"
         }
       },
       "verify": {
-        "title": "Email verification",
+        "title": "Email Verification",
         "description": "A verification code has been sent to {email}.\nIt can take a few minutes to arrive and may end up in your spam folder. Enter the code below.",
         "data": {
           "security_code": "Verification code"
         }
+      },
+      "reauth_confirm": {
+        "title": "Re-authenticate Aigostar account",
+        "description": "The session for {email} has expired. Enter your AigoSmart password to sign in again.",
+        "data": {
+          "password": "Password"
+        }
       }
     },
     "error": {
-      "cannot_connect": "Login failed. Check email and password.",
+      "cannot_connect": "Failed to connect to the Aigostar cloud. Please try again later.",
+      "invalid_auth": "Invalid email or password.",
       "code_not_sent": "The verification code could not be sent. The Home Assistant log has the reason.",
       "invalid_code": "Invalid verification code. Try again.",
       "unknown": "Unexpected error. Check Home Assistant logs."
     },
     "abort": {
-      "already_configured": "Aigostar account is already configured."
+      "already_configured": "Aigostar account is already configured.",
+      "reauth_successful": "Re-authentication was successful.",
+      "reauth_account_mismatch": "The signed-in account does not match the configured account."
     }
   },
   "entity": {
@@ -135,7 +145,13 @@
   "services": {
     "sync_devices": {
       "name": "Sync devices",
-      "description": "Re-discover all devices from your Aigostar account and add new ones."
+      "description": "Re-discover all devices from your Aigostar account and add new ones.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Optional Aigostar config entry to refresh (omit to refresh all configured accounts)."
+        }
+      }
     }
   }
 }

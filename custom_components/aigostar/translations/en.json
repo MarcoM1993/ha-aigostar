@@ -15,16 +15,26 @@
         "data": {
           "security_code": "Verification code"
         }
+      },
+      "reauth_confirm": {
+        "title": "Re-authenticate Aigostar account",
+        "description": "The session for {email} has expired. Enter your AigoSmart password to sign in again.",
+        "data": {
+          "password": "Password"
+        }
       }
     },
     "error": {
-      "cannot_connect": "Login failed. Check email and password.",
-      "code_not_sent":  "The verification code could not be sent. The Home Assistant log has the reason.",
-      "invalid_code":   "Invalid verification code. Try again.",
-      "unknown":        "Unexpected error. Check Home Assistant logs."
+      "cannot_connect": "Failed to connect to the Aigostar cloud. Please try again later.",
+      "invalid_auth": "Invalid email or password.",
+      "code_not_sent": "The verification code could not be sent. The Home Assistant log has the reason.",
+      "invalid_code": "Invalid verification code. Try again.",
+      "unknown": "Unexpected error. Check Home Assistant logs."
     },
     "abort": {
-      "already_configured": "Aigostar account is already configured."
+      "already_configured": "Aigostar account is already configured.",
+      "reauth_successful": "Re-authentication was successful.",
+      "reauth_account_mismatch": "The signed-in account does not match the configured account."
     }
   },
   "entity": {
@@ -135,7 +145,13 @@
   "services": {
     "sync_devices": {
       "name": "Sync devices",
-      "description": "Re-discover all devices from your Aigostar account and add new ones."
+      "description": "Re-discover all devices from your Aigostar account and add new ones.",
+      "fields": {
+        "config_entry_id": {
+          "name": "Account",
+          "description": "Optional Aigostar config entry to refresh (omit to refresh all configured accounts)."
+        }
+      }
     }
   }
 }
